@@ -93,8 +93,17 @@ async def _with_vector_client(
             embedding_model=provider.model,
             embedding_version=provider.version,
         )
+        advanced_store = QdrantVectorStore(
+            client,
+            rag.rag_advanced_collection,
+            provider.dimensions,
+            embedding_model=provider.model,
+            embedding_version=provider.version,
+        )
         await store.ensure_collection()
+        await advanced_store.ensure_collection()
         search = SemanticSearch(provider, store)
+        advanced_search = SemanticSearch(provider, advanced_store)
         yield IngestionPipeline(
             repo,
             storage,
@@ -103,6 +112,9 @@ async def _with_vector_client(
             chunk_size=docs.document_chunk_size_tokens,
             overlap=docs.document_chunk_overlap_tokens,
             tokenizer_model=rag.rag_chunk_tokenizer_model,
+            advanced_search=advanced_search,
+            child_chunk_size=rag.rag_child_chunk_size_tokens,
+            child_chunk_overlap=rag.rag_child_chunk_overlap_tokens,
         )
     finally:
         await client.close()

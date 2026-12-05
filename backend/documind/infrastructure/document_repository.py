@@ -19,16 +19,23 @@ class DocumentRepository:
         self.conninfo = conninfo
 
     async def migrate(self) -> None:
-        sql = Path(__file__).with_name("migrations").joinpath("0001_documents.sql").read_text()
         async with await psycopg.AsyncConnection.connect(self.conninfo) as connection:
-            await connection.execute(sql)
+            for migration in sorted(Path(__file__).with_name("migrations").glob("*.sql")):
+                await connection.execute(migration.read_text())
+            from documind.infrastructure.settings import DocumentSettings
+
+            await connection.execute(
+                "UPDATE documents SET workspace_id=%s WHERE workspace_id='default'",
+                (DocumentSettings().document_workspace_id,),
+            )
 
     async def reserve(self, record: Mapping[str, Any]) -> tuple[dict[str, Any], bool]:
         query = """
             INSERT INTO documents(
-                id, owner_id, filename, media_type, byte_size, sha256, object_key, status
+                id, owner_id, workspace_id, filename, media_type, byte_size, sha256,
+                object_key, status
             ) VALUES (
-                %(id)s, %(owner_id)s, %(filename)s, %(media_type)s, %(byte_size)s,
+                %(id)s, %(owner_id)s, %(workspace_id)s, %(filename)s, %(media_type)s, %(byte_size)s,
                 %(sha256)s, %(object_key)s, 'UPLOADED'
             ) ON CONFLICT(owner_id, sha256) DO NOTHING RETURNING *
         """

@@ -68,6 +68,20 @@ class RAGSettings(BaseSettings):
     rag_chunk_tokenizer_model: str = Field(default="text-embedding-3-small", min_length=1)
     rag_context_tokenizer_model: str = Field(default="gpt-4.1-mini", min_length=1)
     rag_collection: str = Field(default="documind_rag", min_length=1)
+    rag_advanced_collection: str = Field(default="documind_rag_advanced", min_length=1)
+    rag_child_chunk_size_tokens: int = Field(default=128, ge=16, le=1024)
+    rag_child_chunk_overlap_tokens: int = Field(default=32, ge=0, le=256)
+    rag_parent_child_enabled: bool = True
+    rag_strategy: Literal["dense", "hybrid"] = "hybrid"
+    rag_candidate_limit: int = Field(default=20, ge=1, le=200)
+    rag_context_top_k: int = Field(default=5, ge=1, le=50)
+    rag_rrf_constant: int = Field(default=60, ge=1, le=200)
+    rag_bm25_max_corpus_points: int = Field(default=10000, ge=1, le=100000)
+    rag_query_variants: int = Field(default=3, ge=1, le=3)
+    rag_query_rewriting_enabled: bool = True
+    rag_context_compression_enabled: bool = False
+    rag_reranker_enabled: bool = False
+    rag_reranker_model: str = Field(default="BAAI/bge-reranker-v2-m3", min_length=1)
     rag_max_pdf_bytes: int = Field(default=50 * 1024 * 1024, ge=1)
     rag_max_pdf_pages: int = Field(default=1000, ge=1)
 
@@ -75,6 +89,10 @@ class RAGSettings(BaseSettings):
     def validate_chunk_overlap(self) -> "RAGSettings":
         if self.rag_chunk_overlap_tokens >= self.rag_chunk_size_tokens:
             raise ValueError("chunk overlap must be smaller than chunk size")
+        if self.rag_child_chunk_overlap_tokens >= self.rag_child_chunk_size_tokens:
+            raise ValueError("child chunk overlap must be smaller than child chunk size")
+        if self.rag_context_top_k > self.rag_candidate_limit:
+            raise ValueError("context top-k cannot exceed candidate limit")
         return self
 
 
@@ -89,6 +107,7 @@ class DocumentSettings(BaseSettings):
     document_bucket: str = "documind-documents"
     document_api_key: SecretStr = Field(default=SecretStr("local-only-change-me"), min_length=1)
     document_owner_id: str = "local-user"
+    document_workspace_id: str = "local-workspace"
     app_env: Literal["development", "test", "production"] = "development"
     document_max_upload_bytes: int = Field(default=50 * 1024 * 1024, ge=1)
     document_max_pdf_pages: int = Field(default=1000, ge=1)

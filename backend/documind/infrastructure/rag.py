@@ -2,12 +2,24 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import cast
 
 import tiktoken
 
+from documind.application.advanced_rag import AdvancedRAGConfig, AdvancedRAGEngine
+from documind.application.advanced_retrieval import (
+    BM25LexicalStrategy,
+    DenseRetrievalStrategy,
+    HybridRetrievalStrategy,
+    LexicalCorpus,
+    ParentChildStrategy,
+    RetrievalStrategy,
+)
 from documind.application.rag import FixedTokenChunker, RAGEngine, RAGError
+from documind.application.reranking import Reranker
 from documind.infrastructure.llm import open_generator
 from documind.infrastructure.pdf import PDFIngestor, PDFParser
+from documind.infrastructure.query_rewriting import GeneratorQueryRewriter
 from documind.infrastructure.settings import EmbeddingSettings, LLMSettings, RAGSettings
 from documind.infrastructure.vector_search import open_semantic_search
 
@@ -53,3 +65,66 @@ async def open_rag(
             ),
         )
         yield engine, ingestor
+
+
+@asynccontextmanager
+async def open_advanced_rag(
+    rag_settings: RAGSettings,
+    embedding_settings: EmbeddingSettings,
+    llm_settings: LLMSettings,
+) -> AsyncIterator[AdvancedRAGEngine]:
+    """Compose the advanced strategy beside, not in place of, the Phase 4 baseline."""
+    try:
+        context_encoding = tiktoken.encoding_for_model(rag_settings.rag_context_tokenizer_model)
+    except Exception:
+        raise RAGError("tokenizer_unavailable") from None
+    embedding_settings = embedding_settings.model_copy(
+        update={"vector_collection": rag_settings.rag_advanced_collection}
+    )
+    async with (
+        open_semantic_search(embedding_settings) as search,
+        open_generator(llm_settings) as generator,
+    ):
+        dense = DenseRetrievalStrategy(search)
+        lexical = BM25LexicalStrategy(
+            cast(LexicalCorpus, search.vectors),
+            max_corpus_points=rag_settings.rag_bm25_max_corpus_points,
+        )
+        strategy: RetrievalStrategy = (
+            HybridRetrievalStrategy(dense, lexical, rrf_constant=rag_settings.rag_rrf_constant)
+            if rag_settings.rag_strategy == "hybrid"
+            else dense
+        )
+        if rag_settings.rag_parent_child_enabled:
+            strategy = ParentChildStrategy(strategy)
+        reranker: Reranker | None = None
+        if rag_settings.rag_reranker_enabled:
+            from documind.infrastructure.reranking import open_bge_reranker
+
+            reranker = open_bge_reranker(rag_settings.rag_reranker_model)
+        baseline = RAGEngine(
+            search,
+            generator,
+            context_encoding,
+            top_k=rag_settings.rag_top_k,
+            context_budget_tokens=rag_settings.rag_context_budget_tokens,
+            minimum_score=rag_settings.rag_min_relevance_score,
+        )
+        yield AdvancedRAGEngine(
+            baseline,
+            strategy,
+            config=AdvancedRAGConfig(
+                candidate_limit=rag_settings.rag_candidate_limit,
+                context_top_k=rag_settings.rag_context_top_k,
+                query_variants=rag_settings.rag_query_variants,
+                context_budget_tokens=rag_settings.rag_context_budget_tokens,
+                rrf_constant=rag_settings.rag_rrf_constant,
+                compression_enabled=rag_settings.rag_context_compression_enabled,
+            ),
+            reranker=reranker,
+            query_rewriter=(
+                GeneratorQueryRewriter(generator)
+                if rag_settings.rag_query_rewriting_enabled
+                else None
+            ),
+        )

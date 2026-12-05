@@ -112,16 +112,7 @@ class QdrantVectorStore(VectorStore):
                 key="embedding_version", match=models.MatchValue(value=self.embedding_version)
             ),
         ]
-        if filters:
-            query_filter = models.Filter(
-                must=query_conditions
-                + [
-                    models.FieldCondition(key=key, match=models.MatchValue(value=value))
-                    for key, value in filters.items()
-                ]
-            )
-        else:
-            query_filter = models.Filter(must=query_conditions)
+        query_filter = self._make_filter(filters, query_conditions)
         try:
             response = await self.client.query_points(
                 collection_name=self.collection,
@@ -143,6 +134,69 @@ class QdrantVectorStore(VectorStore):
             ]
         except Exception:
             raise VectorStoreError("vector_store_search_failed") from None
+
+    async def scroll(self, *, filters: Mapping[str, Any], max_points: int) -> list[SearchResult]:
+        """Fetch a bounded authorized corpus for lexical BM25 ranking."""
+        if max_points < 1:
+            raise VectorStoreError("invalid_lexical_corpus_limit")
+        conditions = [
+            models.FieldCondition(
+                key="embedding_model", match=models.MatchValue(value=self.embedding_model)
+            ),
+            models.FieldCondition(
+                key="embedding_version", match=models.MatchValue(value=self.embedding_version)
+            ),
+        ]
+        query_filter = self._make_filter(filters, conditions)
+        found: list[SearchResult] = []
+        offset: Any = None
+        try:
+            while True:
+                points, offset = await self.client.scroll(
+                    collection_name=self.collection,
+                    scroll_filter=query_filter,
+                    limit=min(256, max_points + 1 - len(found)),
+                    offset=offset,
+                    with_payload=True,
+                    with_vectors=False,
+                )
+                for point in points:
+                    payload = point.payload or {}
+                    found.append(
+                        SearchResult(
+                            id=str(point.id),
+                            text=str(payload.get("text", "")),
+                            score=0.0,
+                            metadata={
+                                key: value for key, value in payload.items() if key != "text"
+                            },
+                        )
+                    )
+                    if len(found) > max_points:
+                        raise VectorStoreError("lexical_corpus_too_large")
+                if offset is None:
+                    return found
+        except VectorStoreError:
+            raise
+        except Exception:
+            raise VectorStoreError("vector_store_scroll_failed") from None
+
+    def _make_filter(
+        self,
+        filters: Mapping[str, Any] | None,
+        required: list[models.FieldCondition] | None = None,
+    ) -> models.Filter:
+        conditions = list(required or [])
+        for key, value in (filters or {}).items():
+            if isinstance(value, Mapping) and "$in" in value:
+                terms = value["$in"]
+                if not isinstance(terms, list) or not terms:
+                    raise VectorStoreError("invalid_metadata_filter")
+                match: models.Match = models.MatchAny(any=terms)
+            else:
+                match = models.MatchValue(value=value)
+            conditions.append(models.FieldCondition(key=key, match=match))
+        return models.Filter(must=conditions)
 
     async def delete(self, ids: Sequence[str]) -> None:
         if not ids:

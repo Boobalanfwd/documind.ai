@@ -68,6 +68,7 @@ class MemoryRepository:
         self.row: dict[str, Any] = {
             "id": self.document_id,
             "owner_id": "test-owner",
+            "workspace_id": "test-workspace",
             "filename": "notes.txt",
             "object_key": "test-owner/doc/notes.txt",
             "byte_size": len(content),
@@ -181,5 +182,43 @@ def test_stored_object_checksum_mismatch_never_indexes() -> None:
         with pytest.raises(DocumentError, match="stored_object_checksum_mismatch"):
             await pipeline.process(repository.document_id, 1)
         assert repository.row["status"] == DocumentStatus.FAILED.value
+
+    asyncio.run(run())
+
+
+def test_ingestion_indexes_child_vectors_with_parent_payload_for_advanced_rag() -> None:
+    async def run() -> None:
+        content = (
+            b"Travel reimbursement allows meals up to 50 dollars per day. "
+            b"Employees must attach itemized receipts to each expense claim."
+        )
+        repository = MemoryRepository(content)
+        dense_vectors, child_vectors = MemoryVectorStore(), MemoryVectorStore()
+        pipeline = IngestionPipeline(
+            repository,
+            MemoryStorage(content),
+            SemanticSearch(FakeEmbeddings(), dense_vectors),
+            advanced_search=SemanticSearch(FakeEmbeddings(), child_vectors),
+            chunk_size=64,
+            overlap=8,
+            child_chunk_size=20,
+            child_chunk_overlap=4,
+            encoding=CharacterEncoding(),
+        )  # type: ignore[arg-type]
+
+        await pipeline.process(repository.document_id, 1)
+
+        assert dense_vectors.documents
+        assert child_vectors.documents
+        assert all(
+            document.metadata["retrieval_level"] == "child"
+            and document.metadata["parent_chunk_id"]
+            and document.metadata["parent_text"]
+            for document in child_vectors.documents.values()
+        )
+        assert all(
+            len(CharacterEncoding().encode(document.text)) <= 20
+            for document in child_vectors.documents.values()
+        )
 
     asyncio.run(run())

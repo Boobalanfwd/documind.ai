@@ -28,6 +28,9 @@ local-embeddings = [
 document-parsers = [
     "docling>=2.156.0",
 ]
+reranking = [
+    "sentence-transformers>=5.1.0",
+]
 
 [dependency-groups]
 dev = ["pytest", "ruff", "mypy"]

@@ -1,0 +1,31 @@
+{
+  "description": "Deterministic retrieval mechanics fixture; not a model-quality estimate.",
+  "documents": [
+    {"id":"target-code","text":"Code ZX-9000 records are retained for ninety days.","vector":[0.33,0.33,0.33]},
+    {"id":"target-deadline","text":"Submit travel expense reports within 30 days.","vector":[0.33,0.33,0.33]},
+    {"id":"target-receipts","text":"Itemized receipts are required for meal reimbursement.","vector":[0.33,0.33,0.33]},
+    {"id":"d1-1","text":"Operational note ref A-1. General handling details.","vector":[1.0,0.0,0.0]},
+    {"id":"d1-2","text":"Operational note ref A-2. General handling details.","vector":[1.0,0.0,0.0]},
+    {"id":"d1-3","text":"Operational note ref A-3. General handling details.","vector":[1.0,0.0,0.0]},
+    {"id":"d1-4","text":"Operational note ref A-4. General handling details.","vector":[1.0,0.0,0.0]},
+    {"id":"d1-5","text":"Operational note ref A-5. General handling details.","vector":[1.0,0.0,0.0]},
+    {"id":"d1-6","text":"Operational note ref A-6. General handling details.","vector":[1.0,0.0,0.0]},
+    {"id":"d2-1","text":"Operational note ref B-1. General handling details.","vector":[0.0,1.0,0.0]},
+    {"id":"d2-2","text":"Operational note ref B-2. General handling details.","vector":[0.0,1.0,0.0]},
+    {"id":"d2-3","text":"Operational note ref B-3. General handling details.","vector":[0.0,1.0,0.0]},
+    {"id":"d2-4","text":"Operational note ref B-4. General handling details.","vector":[0.0,1.0,0.0]},
+    {"id":"d2-5","text":"Operational note ref B-5. General handling details.","vector":[0.0,1.0,0.0]},
+    {"id":"d2-6","text":"Operational note ref B-6. General handling details.","vector":[0.0,1.0,0.0]},
+    {"id":"d3-1","text":"Operational note ref C-1. General handling details.","vector":[0.0,0.0,1.0]},
+    {"id":"d3-2","text":"Operational note ref C-2. General handling details.","vector":[0.0,0.0,1.0]},
+    {"id":"d3-3","text":"Operational note ref C-3. General handling details.","vector":[0.0,0.0,1.0]},
+    {"id":"d3-4","text":"Operational note ref C-4. General handling details.","vector":[0.0,0.0,1.0]},
+    {"id":"d3-5","text":"Operational note ref C-5. General handling details.","vector":[0.0,0.0,1.0]},
+    {"id":"d3-6","text":"Operational note ref C-6. General handling details.","vector":[0.0,0.0,1.0]}
+  ],
+  "questions": [
+    {"query":"What is the retention period for code ZX-9000?","vector":[1.0,0.0,0.0],"relevant_ids":["target-code"]},
+    {"query":"When must travel expense reports be submitted?","vector":[0.0,1.0,0.0],"relevant_ids":["target-deadline"]},
+    {"query":"Which proof is needed for meal reimbursement?","vector":[0.0,0.0,1.0],"relevant_ids":["target-receipts"]}
+  ]
+}

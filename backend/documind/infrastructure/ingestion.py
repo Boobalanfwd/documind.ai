@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from io import BytesIO
 from typing import Any
 from uuid import UUID
@@ -11,6 +11,7 @@ from uuid import UUID
 import tiktoken
 
 from documind.application.documents import (
+    DocumentChunk,
     DocumentError,
     DocumentStatus,
     ParserRegistry,
@@ -33,9 +34,13 @@ class IngestionPipeline:
         chunk_size: int = 512,
         overlap: int = 64,
         tokenizer_model: str = "text-embedding-3-small",
+        advanced_search: SemanticSearch | None = None,
+        child_chunk_size: int = 128,
+        child_chunk_overlap: int = 32,
         encoding: tiktoken.Encoding | None = None,
     ):
         self.repository, self.storage, self.search = repository, storage, search
+        self.advanced_search = advanced_search
         self.vectors: VectorStore = search.vectors
         self.parsers = ParserRegistry()
         self.max_pdf_pages = max_pdf_pages
@@ -45,6 +50,9 @@ class IngestionPipeline:
             except Exception:
                 raise DocumentError("tokenizer_unavailable") from None
         self.chunker = StructureAwareChunker(encoding, chunk_size=chunk_size, overlap=overlap)
+        if child_chunk_size < 1 or not 0 <= child_chunk_overlap < child_chunk_size:
+            raise ValueError("invalid child chunk size or overlap")
+        self.child_chunk_size, self.child_chunk_overlap = child_chunk_size, child_chunk_overlap
 
     async def process(self, document_id: UUID, generation: int) -> None:
         row = await self.repository.claim_processing(document_id, generation)
@@ -64,6 +72,10 @@ class IngestionPipeline:
             await self.vectors.delete_by_filter(
                 {"document_id": str(document_id), "generation": generation}
             )
+            if self.advanced_search:
+                await self.advanced_search.vectors.delete_by_filter(
+                    {"document_id": str(document_id), "generation": generation}
+                )
             if str(row["filename"]).lower().endswith(".pdf"):
                 from pypdf import PdfReader
 
@@ -86,6 +98,7 @@ class IngestionPipeline:
                 metadata: dict[str, Any] = {
                     "document_id": str(document_id),
                     "owner_id": str(row["owner_id"]),
+                    "workspace_id": str(row["workspace_id"]),
                     "generation": generation,
                     "chunk_id": chunk.chunk_id,
                     "ordinal": chunk.ordinal,
@@ -112,10 +125,16 @@ class IngestionPipeline:
                 await self._cleanup_generation(document_id, generation)
                 return
             await self.search.index(documents)
+            if self.advanced_search:
+                await self.advanced_search.index(self._child_documents(chunks, documents))
             for old_generation in range(1, generation):
                 await self.vectors.delete_by_filter(
                     {"document_id": str(document_id), "generation": old_generation}
                 )
+                if self.advanced_search:
+                    await self.advanced_search.vectors.delete_by_filter(
+                        {"document_id": str(document_id), "generation": old_generation}
+                    )
             indexed = await self.repository.progress(
                 document_id,
                 generation,
@@ -141,6 +160,8 @@ class IngestionPipeline:
 
     async def delete(self, document_id: UUID, row: Mapping[str, Any]) -> None:
         await self.vectors.delete_by_filter({"document_id": str(document_id)})
+        if self.advanced_search:
+            await self.advanced_search.vectors.delete_by_filter({"document_id": str(document_id)})
         await self.storage.delete(str(row["object_key"]))
         await self.repository.delete_record(document_id, str(row["owner_id"]))
 
@@ -148,6 +169,45 @@ class IngestionPipeline:
         await self.vectors.delete_by_filter(
             {"document_id": str(document_id), "generation": generation}
         )
+        if self.advanced_search:
+            await self.advanced_search.vectors.delete_by_filter(
+                {"document_id": str(document_id), "generation": generation}
+            )
+
+    def _child_documents(
+        self,
+        chunks: Sequence[DocumentChunk],
+        parent_documents: Sequence[tuple[str, str, Mapping[str, Any]]],
+    ) -> list[tuple[str, str, Mapping[str, Any]]]:
+        parents = {identifier: (text, metadata) for identifier, text, metadata in parent_documents}
+        encoding = self.chunker.encoding
+        stride = self.child_chunk_size - self.child_chunk_overlap
+        children: list[tuple[str, str, Mapping[str, Any]]] = []
+        for chunk in chunks:
+            parent_text, metadata = parents[chunk.chunk_id]
+            tokens = encoding.encode(parent_text, disallowed_special=())
+            for start in range(0, len(tokens), stride):
+                end = min(start + self.child_chunk_size, len(tokens))
+                text = encoding.decode(tokens[start:end]).strip()
+                if text:
+                    children.append(
+                        (
+                            f"{chunk.chunk_id}:child:{start}",
+                            text,
+                            {
+                                **dict(metadata),
+                                "chunk_id": f"{chunk.chunk_id}:child:{start}",
+                                "parent_chunk_id": chunk.chunk_id,
+                                "parent_text": parent_text,
+                                "retrieval_level": "child",
+                                "child_token_start": start,
+                                "child_token_end": end,
+                            },
+                        )
+                    )
+                if end == len(tokens):
+                    break
+        return children
 
 
 def run(coro: Any) -> Any:

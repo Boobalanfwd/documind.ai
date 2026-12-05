@@ -60,6 +60,7 @@ async def upload_document(
         {
             "id": doc_id,
             "owner_id": owner_id,
+            "workspace_id": settings.document_workspace_id,
             "filename": validated.filename,
             "media_type": validated.media_type,
             "byte_size": validated.size_bytes,

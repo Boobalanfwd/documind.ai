@@ -9,6 +9,7 @@ from documind.infrastructure.object_storage import S3ObjectStorage
 from documind.infrastructure.probes import open_probes
 from documind.infrastructure.runtime import repository
 from documind.infrastructure.settings import LLMSettings, Settings
+from documind.presentation.advanced_rag import router as advanced_rag_router
 from documind.presentation.documents import router as documents_router
 from documind.presentation.generation import router as generation_router
 from documind.presentation.health import router
@@ -30,6 +31,7 @@ def create_app() -> FastAPI:
     install_http(app)
     app.include_router(router)
     app.include_router(documents_router)
+    app.include_router(advanced_rag_router)
     config = LLMSettings()
     if config.app_env == "development" and config.dev_generation_enabled:
         app.state.open_generator = partial(open_generator, config)

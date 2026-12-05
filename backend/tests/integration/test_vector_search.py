@@ -4,6 +4,12 @@ from contextlib import asynccontextmanager
 import pytest
 from qdrant_client import AsyncQdrantClient, models
 
+from documind.application.advanced_retrieval import (
+    BM25LexicalStrategy,
+    DenseRetrievalStrategy,
+    HybridRetrievalStrategy,
+    RetrievalScope,
+)
 from documind.application.embeddings import Embedding, EmbeddingError, EmbeddingProvider
 from documind.application.retrieval import SemanticSearch
 from documind.application.vectors import VectorDocument, VectorStoreError
@@ -199,5 +205,79 @@ def test_qdrant_deletes_document_generation_by_payload_filter():
             )
             assert len(remaining) == 1
             assert remaining[0].metadata["generation"] == 2
+
+    asyncio.run(run())
+
+
+def test_qdrant_bm25_and_dense_hybrid_share_authorized_workspace_filters():
+    class BenchmarkEmbeddings(EmbeddingProvider):
+        model = "phase6-fixture"
+        version = "phase6-fixture:v1"
+        dimensions = 2
+        vectors = {
+            "What is ZX-9000's retention period?": [1.0, 0.0],
+            "ZX-9000 retention is ninety days.": [0.2, 0.98],
+            "Records are kept for three months.": [0.99, 0.1],
+            "ZX-9000 retention is infinite.": [0.1, 0.99],
+        }
+
+        async def embed(self, texts):
+            return [Embedding(self.vectors[text], self.model, self.version) for text in texts]
+
+    async def run():
+        async with memory_client() as client:
+            store = QdrantVectorStore(
+                client,
+                "phase6_hybrid",
+                2,
+                embedding_model=BenchmarkEmbeddings.model,
+                embedding_version=BenchmarkEmbeddings.version,
+            )
+            search = SemanticSearch(BenchmarkEmbeddings(), store)
+            await search.index(
+                [
+                    (
+                        "target",
+                        "ZX-9000 retention is ninety days.",
+                        {
+                            "chunk_id": "target",
+                            "document_id": "doc-a",
+                            "workspace_id": "ws-a",
+                        },
+                    ),
+                    (
+                        "semantic",
+                        "Records are kept for three months.",
+                        {
+                            "chunk_id": "semantic",
+                            "document_id": "doc-b",
+                            "workspace_id": "ws-a",
+                        },
+                    ),
+                    (
+                        "outside",
+                        "ZX-9000 retention is infinite.",
+                        {
+                            "chunk_id": "outside",
+                            "document_id": "doc-secret",
+                            "workspace_id": "ws-secret",
+                        },
+                    ),
+                ]
+            )
+            scope = RetrievalScope("ws-a", frozenset({"doc-a", "doc-b"}))
+            dense = DenseRetrievalStrategy(search)
+            lexical = BM25LexicalStrategy(store)
+            dense_top = await dense.retrieve(
+                "What is ZX-9000's retention period?", scope=scope, limit=1
+            )
+            hybrid_top = await HybridRetrievalStrategy(dense, lexical, rrf_constant=1).retrieve(
+                "What is ZX-9000's retention period?", scope=scope, limit=2
+            )
+
+            assert dense_top[0].metadata["chunk_id"] == "semantic"
+            assert hybrid_top[0].metadata["chunk_id"] == "target"
+            assert all(item.metadata["workspace_id"] == "ws-a" for item in hybrid_top)
+            assert all(item.metadata["document_id"] != "doc-secret" for item in hybrid_top)
 
     asyncio.run(run())

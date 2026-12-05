@@ -72,14 +72,15 @@ async def _delete(document_id: UUID) -> None:
     )
     try:
         # Deletion does not need an embedding or generation-provider credential.
-        vectors = QdrantVectorStore(
-            client,
-            rag.rag_collection,
-            embedding.embedding_dimensions,
-            embedding_model="unused-for-delete",
-            embedding_version="unused-for-delete",
-        )
-        await vectors.delete_by_filter({"document_id": str(document_id)})
+        for collection in (rag.rag_collection, rag.rag_advanced_collection):
+            vectors = QdrantVectorStore(
+                client,
+                collection,
+                embedding.embedding_dimensions,
+                embedding_model="unused-for-delete",
+                embedding_version="unused-for-delete",
+            )
+            await vectors.delete_by_filter({"document_id": str(document_id)})
         await S3ObjectStorage.from_env().delete(str(row["object_key"]))
         await repo.delete_record(document_id, str(row["owner_id"]))
     finally:

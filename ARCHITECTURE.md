@@ -10,6 +10,8 @@ Suppose an employee asks “How long do I have to submit expenses?” A policy P
 
 Phase 5 implements the document-ingestion boundary in [the ingestion guide](docs/architecture/document-ingestion.md): FastAPI validates and stores uploads, PostgreSQL owns lifecycle state and a transactional outbox, Celery/Redis carries background work, Docling is an optional structure/OCR adapter, and Qdrant receives generation-tagged chunks through the existing vector-store abstraction. The current authentication is one server-configured API key/owner and is intended for local single-owner use pending the identity phase.
 
+Phase 6 adds an [advanced retrieval layer](docs/architecture/advanced-retrieval.md) beside the baseline. Baseline parent vectors and advanced child vectors live in separate Qdrant collections. Dense retrieval, exact BM25 over authorized payloads, RRF fusion, optional local cross-encoder reranking, multi-query rewriting, parent hydration and token-aware context selection are independently composable. The active authorization scope is resolved from PostgreSQL before search and is checked again on returned payloads.
+
 The Next.js client calls a versioned FastAPI API behind Nginx. The API and Celery workers run separate processes built from one Python application. A composition root constructs concrete repositories and model clients at startup and injects them into use cases. HTTP handlers validate inputs, call a use case and serialize its result. Workers call the same application layer. Business rules can be tested with small in-memory substitutes. Introduce a protocol when a use case actually needs an external capability.
 
 | Responsibility | Planned dependencies and purpose |
