@@ -1,0 +1,66 @@
+import json
+import logging
+import time
+from datetime import UTC, datetime
+from http import HTTPStatus
+from uuid import uuid4
+
+from fastapi import FastAPI, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException
+from starlette.middleware.base import RequestResponseEndpoint
+
+logger = logging.getLogger("documind.http")
+
+
+def install_http(app: FastAPI) -> None:
+    if not logger.handlers:
+        logger.addHandler(logging.StreamHandler())
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+
+    def error(request: Request, status: int, code: str) -> JSONResponse:
+        return JSONResponse(
+            {"error": {"code": code, "request_id": request.state.request_id}},
+            status_code=status,
+        )
+
+    @app.exception_handler(HTTPException)
+    async def http_error(request: Request, exc: HTTPException) -> Response:
+        response = error(request, exc.status_code, HTTPStatus(exc.status_code).name.lower())
+        response.headers.update(exc.headers or {})
+        return response
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request: Request, exc: RequestValidationError) -> Response:
+        return error(request, 422, "invalid_request")
+
+    @app.middleware("http")
+    async def correlated(request: Request, call_next: RequestResponseEndpoint) -> Response:
+        start = time.monotonic()
+        request.state.request_id = uuid4().hex
+        error_type = None
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            error_type = type(exc).__name__
+            response = error(request, 500, "internal_error")
+        response.headers["X-Request-ID"] = request.state.request_id
+        route = request.scope.get("route")
+        logger.log(
+            logging.ERROR if response.status_code >= 500 else logging.INFO,
+            json.dumps(
+                {
+                    "timestamp": datetime.now(UTC).isoformat(),
+                    "event": "http_request",
+                    "request_id": request.state.request_id,
+                    "method": request.method,
+                    "route": getattr(route, "path", None),
+                    "status": response.status_code,
+                    "error_type": error_type,
+                    "duration_ms": round((time.monotonic() - start) * 1000, 2),
+                }
+            ),
+        )
+        return response

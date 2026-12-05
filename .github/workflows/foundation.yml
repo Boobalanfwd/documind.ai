@@ -1,0 +1,28 @@
+name: Foundation
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.3"
+      - run: make setup check test build
+      - run: make infra
+      - name: Start API and verify readiness
+        run: |
+          make api > "$RUNNER_TEMP/documind-api.log" 2>&1 &
+          curl --retry 30 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:8000/api/v1/health/ready
+          make live
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - run: make browser
+      - if: always()
+        run: docker compose down

@@ -1,0 +1,76 @@
+# DocuMind AI architecture
+
+Design baseline. Runtime components enter the project in the order defined in [the roadmap](ROADMAP.md).
+
+## Follow one question
+
+Suppose an employee asks “How long do I have to submit expenses?” A policy PDF says “within 30 days” on page 4. Ingestion stores the original bytes and a version ID, extracts the passage with its page, and derives a searchable vector from the text. At query time the API resolves the employee's workspace, retrieves authorized passages and gives the model a bounded set of evidence IDs and excerpts. An acceptable result attaches “30 days” to the excerpt on page 4. If a second applicable policy says “14 days,” the result should show both excerpts and explain the discrepancy. Effective dates and applicability matter before two statements can be called conflicting.
+
+## Runtime and dependency boundaries
+
+The Next.js client calls a versioned FastAPI API behind Nginx. The API and Celery workers run separate processes built from one Python application. A composition root constructs concrete repositories and model clients at startup and injects them into use cases. HTTP handlers validate inputs, call a use case and serialize its result. Workers call the same application layer. Business rules can be tested with small in-memory substitutes. Introduce a protocol when a use case actually needs an external capability.
+
+| Responsibility | Planned dependencies and purpose |
+|---|---|
+| Browser | Next.js supplies routing and rendering, TypeScript checks client contracts, Tailwind CSS styles the interface, and shadcn/ui supplies editable interaction components. |
+| HTTP | FastAPI serves versioned routes. Pydantic validates request, response and configuration values. Central handlers map application errors to stable codes and request IDs. |
+| Durable records | PostgreSQL owns memberships, versions, job state and evidence metadata. SQLAlchemy manages queries and transaction boundaries. Alembic versions schema changes. |
+| Originals | A private MinIO or S3 bucket retains original files at immutable version-specific keys. Authorized downloads resolve the key server-side. |
+| Work queue | Redis carries task messages. Celery schedules ingestion outside the request timeout and lets operators scale workers separately. |
+| Extraction | Native text readers handle simple formats first. Docling supplies structured conversion for complex documents and OCR. Fixtures must establish the fidelity of each locator before a format is enabled. |
+| Retrieval | OpenAI embeddings map text to vectors. Qdrant indexes vectors and tenant payload fields. Optional local embeddings require their own compatible index. BGE reranks a bounded candidate set by scoring each question and passage together. |
+| Answers | Native Python orchestrates retrieval, prompt construction and validation. OpenAI supplies generation, with Ollama planned as an optional adapter tested against the same output contract. |
+| Quality | Pytest checks use cases and service integrations. Playwright exercises real browser journeys. Ragas complements labeled retrieval and citation tests. Langfuse records redacted traces, timings and model usage. |
+| Delivery | Docker packages services, Compose starts a reproducible stack, Nginx terminates or forwards edge traffic, and GitHub Actions runs locked builds and tests. |
+
+## Data flow and failure handling
+
+1. Resolve identity and authorized workspace membership before accepting document operations. Apply size and type limits while streaming uploads. Keep extraction in resource-limited workers with restricted network access.
+2. Persist a version record and an ingestion event together in PostgreSQL. A dispatcher publishes committed events. Reconcile abandoned uploads and unpublished work after crashes.
+3. A worker reloads the version and job from the database. Persist canonical evidence spans before embedding. Record extractor, chunker and embedding versions. Use deterministic point IDs and conditional job transitions so concurrent retries converge. Publish a searchable generation only after all expected writes succeed.
+4. Retrieve within the authorized tenant and hydrate candidates against current membership, document access and active versions before sending any text to a model. Invalidate access immediately on deletion, then remove derived data asynchronously.
+5. Use dense similarity for paraphrases and lexical retrieval for exact identifiers. Fuse ranked lists, rerank the shortlist and fit deduplicated excerpts into a token budget. Evaluate thresholds on labeled questions, including questions with no answer.
+6. Treat document text as untrusted quoted evidence. Give the answer generator no tools or secrets. Require claim-level evidence IDs, resolve each ID within the supplied set, check quotes against canonical spans, and assess semantic support including qualifiers, units and exceptions. A matching quotation alone cannot establish entailment. Withhold unsupported answers. Return conflicting supported claims with their respective citations.
+7. Resolve a clicked citation against the immutable version under a fresh authorization check. Track retrieval and generation latency separately. Bound retries, candidate count, context size and generated tokens. Scope caches by authorization and version to prevent stale or cross-tenant reuse.
+
+| Format | Citation a reader can verify |
+|---|---|
+| PDF or scan | Original page number and quoted span, plus bounding region when reliable |
+| DOCX, TXT, Markdown | Paragraph or heading path and span in versioned extracted text |
+| PPTX | Slide number and text element or excerpt |
+| XLSX | Worksheet name and cell range |
+| CSV | Logical record range and column names, accounting for multiline quoted fields |
+
+A chunk may contain several source spans. Each displayed claim must point to the supporting span. If extraction loses its locator or OCR confidence is inadequate, withhold that evidence. Provider processing, retention and tracing settings require review before sending tenant content outside the deployment.
+
+## Implemented foundation
+
+The deployed Phase 1 path is the browser-to-infrastructure health check. The document question above describes the target architecture for later phases. See the [deployment and request diagrams](docs/architecture/foundation.md) for active components, layer dependencies and probe semantics.
+
+## Target topology across phases
+
+```mermaid
+flowchart LR
+    Browser --> Edge[Nginx]
+    Edge --> Web[Next.js]
+    Edge --> API[FastAPI]
+    Web --> API
+    API --> DB[(PostgreSQL)]
+    API --> Files[(MinIO or S3)]
+    DB --> Dispatch[Outbox dispatcher]
+    Dispatch --> Broker[(Redis)]
+    Broker --> Worker[Celery ingestion worker]
+    Worker --> Files
+    Worker --> Extract[Docling and OCR]
+    Worker --> DB
+    Worker --> Embed[Embedding provider]
+    Worker --> Index[(Qdrant)]
+    API --> Embed
+    API --> Index
+    API --> Rank[BGE reranker]
+    API --> Model[Generation provider]
+    API -. redacted trace .-> Trace[Langfuse]
+    Worker -. redacted trace .-> Trace
+```
+
+This diagram maps planned process boundaries. The dispatcher, worker, extraction and model paths enter with their respective roadmap phases. The API and worker will import the same application modules. Storage adapters will implement operations required by use cases; repository interfaces belong alongside the use cases that consume them.

@@ -1,0 +1,36 @@
+.PHONY: env setup infra down api web build check test live browser
+
+env:
+	python3 scripts/local_env.py
+
+setup: env
+	cd backend && uv sync --locked
+	cd frontend && npm ci
+
+infra: env
+	docker compose up -d --build --wait --wait-timeout 120
+
+down:
+	docker compose down
+
+api:
+	cd backend && uv run --locked uvicorn documind.main:create_app --factory --host 127.0.0.1 --no-access-log
+
+web:
+	cd frontend && npm run dev
+
+build:
+	cd frontend && npm run build
+
+check:
+	cd backend && uv run --locked ruff check . && uv run --locked ruff format --check . && uv run --locked mypy
+	cd frontend && npm run lint && npm run format:check && npm run typecheck
+
+test:
+	cd backend && uv run --locked pytest -q -m 'not live'
+
+live:
+	cd backend && uv run --locked pytest -q -m live
+
+browser:
+	cd frontend && npm test
