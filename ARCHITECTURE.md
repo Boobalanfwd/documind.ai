@@ -89,3 +89,18 @@ flowchart LR
     OA --> Remote[Hosted inference]
     OL --> Local[Local inference]
 ```
+
+## Phase 3 vector-search path
+
+The standalone demo composes a batch `EmbeddingProvider` with the `VectorStore` interface through `SemanticSearch`. Adapters use the official OpenAI SDK, optional local Model2Vec package and native Qdrant Python client. Qdrant owns dense-vector indexing and payload filtering; the application owns batching and text-to-vector orchestration. The [walkthrough](docs/architecture/embeddings-and-vector-search.md) explains metric choice, HNSW, collection compatibility, stable point IDs and the query lifecycle.
+
+```mermaid
+flowchart LR
+    Demo[Semantic-search demo] --> Search[SemanticSearch]
+    Search --> Embedding[EmbeddingProvider]
+    Embedding --> OpenAI[OpenAI SDK]
+    Embedding --> Local[Model2Vec local model]
+    Search --> Store[VectorStore]
+    Store --> Qdrant[Native Qdrant client]
+    Qdrant --> Collection[(Dense collection and payload)]
+```

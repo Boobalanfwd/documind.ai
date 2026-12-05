@@ -1,4 +1,4 @@
-.PHONY: env setup infra down api web build check test live browser
+.PHONY: env setup infra down api web build check test live browser vector-demo
 
 env:
 	python3 scripts/local_env.py
@@ -38,3 +38,6 @@ browser:
 .PHONY: chat
 chat:
 	cd backend && uv run --locked python -m documind.cli $(CHAT_ARGS)
+
+vector-demo:
+	cd backend && uv run --locked python -m documind.vector_demo $(VECTOR_ARGS)

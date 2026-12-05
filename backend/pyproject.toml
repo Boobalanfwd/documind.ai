@@ -12,6 +12,12 @@ dependencies = [
     "httpx",
     "openai>=3.65.0",
     "ollama>=0.6.5",
+    "qdrant-client>=1.20.0",
+]
+
+[project.optional-dependencies]
+local-embeddings = [
+    "model2vec>=0.12.0",
 ]
 
 [dependency-groups]

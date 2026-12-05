@@ -72,3 +72,7 @@ curl --fail-with-body http://127.0.0.1:8000/api/v1/dev/generate \
 ```
 
 Use mode text for an ordinary answer. Both modes return value and usage. The route is opt-in and absent from production routing and OpenAPI. Keep this unmetered development endpoint on loopback. The CLI and API send the supplied text to the selected provider. The integration tests mock the network and require no provider credentials. Run `make test` to exercise them. See the [LLM fundamentals and lifecycle guide](docs/architecture/llm-fundamentals.md).
+
+## Phase 3 · Embeddings and vector search
+
+The semantic-search demo uses OpenAI embeddings by default and the native Qdrant Python client. Set `OPENAI_API_KEY` privately, start infrastructure with `make infra`, then run `make vector-demo`. It indexes repeatable sample IDs and demonstrates a metadata filter. For local embeddings, set `EMBEDDING_PROVIDER=model2vec` and install the optional package with `cd backend && uv sync --extra local-embeddings`. The provider downloads its model on first use. See the [embeddings and vector-search walkthrough](docs/architecture/embeddings-and-vector-search.md) for similarity math, dimensions, ANN/HNSW, payload filters and the query path. Unit and mocked SDK tests need no credentials; live Qdrant integration is marked `live`.

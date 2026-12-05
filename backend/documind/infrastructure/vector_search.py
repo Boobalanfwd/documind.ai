@@ -1,0 +1,58 @@
+"""Lifecycle factory for the standalone semantic-search demonstration."""
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+import openai
+from qdrant_client import AsyncQdrantClient
+
+from documind.application.embeddings import EmbeddingError, EmbeddingProvider
+from documind.application.retrieval import SemanticSearch
+from documind.infrastructure.embeddings import Model2VecEmbeddingProvider, OpenAIEmbeddingProvider
+from documind.infrastructure.settings import EmbeddingSettings
+from documind.infrastructure.vectors import QdrantVectorStore
+
+
+@asynccontextmanager
+async def open_semantic_search(settings: EmbeddingSettings) -> AsyncIterator[SemanticSearch]:
+    provider: EmbeddingProvider
+    if settings.embedding_provider == "model2vec":
+        if settings.local_embedding_model == "":
+            raise EmbeddingError("invalid_embedding_configuration")
+        provider = Model2VecEmbeddingProvider(settings.local_embedding_model)
+    else:
+        if not settings.openai_api_key or not settings.openai_api_key.get_secret_value().strip():
+            raise EmbeddingError("provider_key_missing")
+        async with openai.AsyncOpenAI(
+            api_key=settings.openai_api_key.get_secret_value(),
+            timeout=settings.embedding_timeout_seconds,
+            max_retries=0,
+        ) as client:
+            async with _open_store(settings, OpenAIEmbeddingProvider(client, settings)) as service:
+                yield service
+        return
+    async with _open_store(settings, provider) as service:
+        yield service
+
+
+@asynccontextmanager
+async def _open_store(
+    settings: EmbeddingSettings, provider: EmbeddingProvider
+) -> AsyncIterator[SemanticSearch]:
+    client = AsyncQdrantClient(
+        host=settings.qdrant_host,
+        port=settings.qdrant_port,
+        api_key=settings.qdrant_api_key.get_secret_value() if settings.qdrant_api_key else None,
+        timeout=int(settings.embedding_timeout_seconds),
+    )
+    try:
+        store = QdrantVectorStore(
+            client,
+            settings.vector_collection,
+            provider.dimensions,
+            embedding_model=provider.model,
+            embedding_version=provider.version,
+        )
+        yield SemanticSearch(provider, store)
+    finally:
+        await client.close()

@@ -2,7 +2,7 @@
 
 ## Current scope
 
-Phase 0 established the design baseline. Phase 1 adds the first executable vertical slice: a browser displays the status of four real infrastructure services through a versioned Python API. Phase 2 adds model generation through official SDKs. Document ingestion, tenant data access and retrieval remain future milestones.
+Phase 0 established the design baseline. Phase 1 adds the first executable vertical slice: a browser displays the status of four real infrastructure services through a versioned Python API. Phase 2 adds model generation through official SDKs. Phase 3 adds embedding providers and native Qdrant vector search. Identity, tenant data access and document ingestion remain future milestones.
 
 ## Implementation inventory
 
@@ -54,4 +54,16 @@ Files added include the [provider contract and application service](backend/docu
 
 The locked SDKs are openai 3.65.0 and ollama 0.6.5. Development testing used simulated provider HTTP responses with the real SDK parsers. No paid inference request was made. The Ollama executable was absent on this host, so local model inference remains unverified. Server behavior, model access, sampling options and schema support depend on the configured model. The development API returns buffered text or JSON; the CLI exposes incremental streaming. Usage logs are per-call counters and do not constitute a billing ledger. The existing upstream OpenTelemetry deprecation warning persists. Hosted CI was not run.
 
-Suggested commit: `feat: add async LLM providers and development chatbot`. The roadmap now places identity and persistence in Phase 3, pending separate approval.
+Suggested commit: `feat: add async LLM providers and development chatbot`. Phase 3 implementation evidence follows.
+
+## Phase 3 acceptance · embeddings and vector database
+
+| Criterion | Evidence |
+|---|---|
+| Embedding contracts and providers | Async batch `EmbeddingProvider`; OpenAI embeddings via official SDK; optional Model2Vec adapter in the `local-embeddings` extra. Embeddings include model/version identity. |
+| Vector operations | Native async Qdrant adapter creates and checks cosine collections, upserts deterministic UUIDv5 IDs, searches with payload filters and deletes by stable source ID. |
+| Semantic-search flow | `make vector-demo` indexes sample sentences, searches a natural-language query and repeats under a topic filter. |
+| Compatibility | Dimension, distance and model/version mismatches raise stable application errors; raw adapter diagnostics are not exposed. |
+| Verification | Offline vector math tests and native Qdrant in-memory integration exercise insert/search/filter/delete and mismatch paths. Ruff and strict mypy are included in the gate. |
+
+See [embeddings and vector search](docs/architecture/embeddings-and-vector-search.md) for the tutorial and query journey. Paid OpenAI calls and a remote Qdrant service are not needed for offline tests. Suggested commit: `feat: add embeddings and Qdrant semantic search`.

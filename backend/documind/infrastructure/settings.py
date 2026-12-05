@@ -38,3 +38,19 @@ class LLMSettings(BaseSettings):
     llm_temperature: float | None = Field(default=None, ge=0, le=2)
     llm_timeout_seconds: float = Field(default=60, gt=0, le=300)
     llm_retries: int = Field(default=1, ge=0, le=3)
+
+
+class EmbeddingSettings(BaseSettings):
+    """Settings for embeddings stay independent from chatbot generation options."""
+
+    model_config = Settings.model_config.copy()
+    embedding_provider: Literal["openai", "model2vec"] = "openai"
+    openai_api_key: SecretStr | None = None
+    embedding_model: str = Field(default="text-embedding-3-small", min_length=1)
+    embedding_dimensions: int = Field(default=1536, ge=1)
+    local_embedding_model: str = Field(default="minishlab/potion-base-8M", min_length=1)
+    qdrant_host: str = "127.0.0.1"
+    qdrant_port: int = Field(default=16333, ge=1, le=65535)
+    qdrant_api_key: SecretStr | None = None
+    vector_collection: str = Field(default="documind_demo", min_length=1)
+    embedding_timeout_seconds: float = Field(default=60, gt=0, le=300)

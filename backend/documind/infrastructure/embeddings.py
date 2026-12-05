@@ -1,0 +1,79 @@
+"""Official OpenAI and opt-in Model2Vec embedding adapters."""
+
+import asyncio
+from collections.abc import Sequence
+from typing import Any
+
+import openai
+
+from documind.application.embeddings import Embedding, EmbeddingError, EmbeddingProvider
+from documind.infrastructure.settings import EmbeddingSettings
+
+
+class OpenAIEmbeddingProvider(EmbeddingProvider):
+    name = "openai"
+
+    def __init__(self, client: openai.AsyncOpenAI, settings: EmbeddingSettings):
+        self.client = client
+        self.model = settings.embedding_model
+        self.version = f"{self.model}:v1"
+        self.dimensions = settings.embedding_dimensions
+
+    async def embed(self, texts: Sequence[str]) -> list[Embedding]:
+        if not texts or any(not text.strip() for text in texts):
+            raise EmbeddingError("invalid_embedding_input")
+        try:
+            response = await self.client.embeddings.create(
+                model=self.model,
+                input=list(texts),
+                dimensions=self.dimensions,
+                encoding_format="float",
+            )
+            if len(response.data) != len(texts):
+                raise EmbeddingError("invalid_provider_response")
+            return [
+                Embedding(values=item.embedding, model=response.model, version=self.version)
+                for item in sorted(response.data, key=lambda item: item.index)
+            ]
+        except EmbeddingError:
+            raise
+        except openai.APIStatusError as exc:
+            code = (
+                "provider_authentication"
+                if exc.status_code in (401, 403)
+                else "provider_rejected_request"
+            )
+            raise EmbeddingError(code) from None
+        except openai.APITimeoutError:
+            raise EmbeddingError("provider_timeout") from None
+        except openai.APIConnectionError:
+            raise EmbeddingError("provider_unavailable") from None
+        except Exception:
+            raise EmbeddingError("provider_error") from None
+
+
+class Model2VecEmbeddingProvider(EmbeddingProvider):
+    name = "model2vec"
+
+    def __init__(self, model_name: str):
+        try:
+            from model2vec import StaticModel
+
+            self.local_model: Any = StaticModel.from_pretrained(model_name)
+        except Exception:
+            raise EmbeddingError("local_model_unavailable") from None
+        self.model = model_name
+        self.version = model_name
+        self.dimensions = int(self.local_model.embedding.shape[1])
+
+    async def embed(self, texts: Sequence[str]) -> list[Embedding]:
+        if not texts or any(not text.strip() for text in texts):
+            raise EmbeddingError("invalid_embedding_input")
+        try:
+            vectors: Any = await asyncio.to_thread(self.local_model.encode, list(texts))
+            return [
+                Embedding(values=vector.tolist(), model=self.version, version=self.version)
+                for vector in vectors
+            ]
+        except Exception:
+            raise EmbeddingError("provider_error") from None
