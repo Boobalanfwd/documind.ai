@@ -16,13 +16,21 @@ jobs:
           version: "0.12.3"
       - run: make setup check test build
       - run: make infra
-      - name: Start API and verify readiness
-        run: |
-          make api > "$RUNNER_TEMP/documind-api.log" 2>&1 &
-          curl --retry 30 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:8000/api/v1/health/ready
-          make live
       - run: npx playwright install --with-deps chromium
         working-directory: frontend
-      - run: make browser
+      - name: Verify readiness, live integration and browser
+        shell: bash
+        run: |
+          backend/.venv/bin/python -m uvicorn documind.main:create_app --factory --app-dir backend \
+            --host 127.0.0.1 --no-access-log > "$RUNNER_TEMP/documind-api.log" 2>&1 &
+          api_pid=$!
+          stop_api() {
+            kill "$api_pid" 2>/dev/null || true
+            wait "$api_pid" || true
+          }
+          trap stop_api EXIT
+          curl --retry 30 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:8000/api/v1/health/ready
+          make live
+          make browser
       - if: always()
         run: docker compose down
