@@ -38,7 +38,7 @@ describe("server-side API session proxy", () => {
       body: JSON.stringify({ email: "person@example.com", password: "secret" }),
     });
     const response = await POST(request, {
-      params: Promise.resolve({ path: ["auth", "login"] }),
+      params: Promise.resolve({ path: ["api", "v1", "auth", "login"] }),
     });
     const result = await response.json();
     expect(result).not.toHaveProperty("access_token");
@@ -75,7 +75,7 @@ describe("server-side API session proxy", () => {
     );
     const response = await GET(
       new NextRequest("http://localhost/api/backend/api/v1/documents"),
-      { params: Promise.resolve({ path: ["documents"] }) },
+      { params: Promise.resolve({ path: ["api", "v1", "documents"] }) },
     );
     expect(response.status).toBe(200);
     expect(calls).toHaveLength(3);
@@ -109,7 +109,7 @@ describe("server-side API session proxy", () => {
     );
     const response = await GET(
       new NextRequest("http://localhost/api/backend/api/v1/auth/me"),
-      { params: Promise.resolve({ path: ["auth", "me"] }) },
+      { params: Promise.resolve({ path: ["api", "v1", "auth", "me"] }) },
     );
     expect(response.status).toBe(200);
     expect(calls).toHaveLength(3);

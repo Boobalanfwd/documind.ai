@@ -25,7 +25,11 @@ function setTokens(response: NextResponse, payload: Record<string, unknown>) {
 
 async function forward(request: NextRequest, params: { path: string[] }) {
   const cookieStore = await cookies();
-  const endpoint = params.path.join("/");
+  const path =
+    params.path[0] === "api" && params.path[1] === "v1"
+      ? params.path.slice(2)
+      : params.path;
+  const endpoint = path.join("/");
   const baseUrl = process.env.API_BASE_URL ?? "http://127.0.0.1:8000";
   const url = new URL(`/api/v1/${endpoint}`, baseUrl);
   url.search = request.nextUrl.search;
