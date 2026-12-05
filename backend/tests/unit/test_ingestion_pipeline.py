@@ -70,13 +70,14 @@ class MemoryRepository:
             "owner_id": "test-owner",
             "workspace_id": "test-workspace",
             "filename": "notes.txt",
-            "object_key": "test-owner/doc/notes.txt",
+            "object_key": "test-workspace/doc/notes.txt",
             "byte_size": len(content),
             "sha256": sha256(content).hexdigest(),
             "generation": 1,
             "status": DocumentStatus.QUEUED.value,
         }
         self.updates: list[tuple[DocumentStatus, int]] = []
+        self.indexed_chunks: dict[str, str] = {}
 
     async def get_any(self, document_id: Any) -> dict[str, Any] | None:
         return self.row if document_id == self.document_id else None
@@ -98,13 +99,21 @@ class MemoryRepository:
         self.row["status"] = status.value
         return True
 
+    async def store_indexed_chunks(self, row, parser_name, chunks) -> None:
+        del parser_name
+        self.indexed_chunks = {chunk_id: content for chunk_id, _, content, _, _ in chunks}
+
+    async def delete_generation_metadata(self, document_id, generation) -> None:
+        del document_id, generation
+        self.indexed_chunks.clear()
+
 
 class MemoryStorage:
     def __init__(self, content: bytes):
         self.content = content
 
     async def get(self, key: str) -> bytes:
-        assert key == "test-owner/doc/notes.txt"
+        assert key == "test-workspace/doc/notes.txt"
         return self.content
 
 
@@ -138,6 +147,7 @@ def test_ingestion_indexes_deterministic_chunks_and_is_idempotent() -> None:
         )
         assert repository.row["status"] == DocumentStatus.INDEXED.value
         assert repository.updates[-1] == (DocumentStatus.INDEXED, 100)
+        assert repository.indexed_chunks
 
     asyncio.run(run())
 

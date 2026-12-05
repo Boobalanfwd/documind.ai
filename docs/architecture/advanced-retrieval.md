@@ -49,7 +49,7 @@ The query path is:
 5. Deduplicate and fit evidence into the token budget. Optionally compress sentences while retaining full citation text.
 6. Give only those evidence passages to the existing strict document-grounded answer generator. Validate the model's source chunk IDs against the supplied results, then resolve citations from backend metadata.
 
-Workspace IDs and document authorization come from the backend record and authentication dependency, not from arbitrary search filters in the request. The current Phase 5 identity remains a shared key and one configured owner/workspace; replace it with real per-user membership before multi-tenant deployment.
+Workspace IDs and document authorization come from backend records and authenticated membership, not arbitrary search filters in the request. Phase 8 replaces the original Phase 5 shared key with signed access tokens and per-workspace membership.
 
 ## Tunable starting values
 
@@ -81,12 +81,12 @@ It uses the exact same three questions and authorized corpus for dense and hybri
 
 Start `make infra`, `make api`, `make worker` and `make scheduler`. Uploads are indexed into both the existing `RAG_COLLECTION` baseline and `RAG_ADVANCED_COLLECTION`. Existing indexed Phase 5 documents need one reindex pass to backfill the workspace payload and child vectors: call `POST /api/v1/documents/{id}/retry` for each indexed document. The response includes parent citations with original page/slide/sheet metadata.
 
-Load the local API key into the shell and ask across selected documents:
+After registering and selecting a workspace, ask across its selected documents. The API resolves the access token and workspace membership before touching Qdrant:
 
 ```sh
-set -a; . ./.env; set +a
 curl -sS http://127.0.0.1:8000/api/v1/rag/answer \
-  -H "Authorization: Bearer $DOCUMENT_API_KEY" \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H "X-Workspace-ID: $WORKSPACE_ID" \
   -H 'Content-Type: application/json' \
   -d '{"question":"When are travel expenses due?","document_ids":["<indexed-document-uuid>"]}'
 ```

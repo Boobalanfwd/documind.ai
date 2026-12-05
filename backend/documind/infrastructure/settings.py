@@ -99,7 +99,7 @@ class RAGSettings(BaseSettings):
 
 
 class DocumentSettings(BaseSettings):
-    """Bounds and credentials for document ingestion; identity is bound by server config."""
+    """Bounds and storage credentials for document ingestion."""
 
     model_config = Settings.model_config.copy()
     minio_root_user: str = "documind-local"
@@ -107,9 +107,6 @@ class DocumentSettings(BaseSettings):
     object_endpoint: str = "http://127.0.0.1:19000"
     object_region: str = "us-east-1"
     document_bucket: str = "documind-documents"
-    document_api_key: SecretStr = Field(default=SecretStr("local-only-change-me"), min_length=1)
-    document_owner_id: str = "local-user"
-    document_workspace_id: str = "local-workspace"
     app_env: Literal["development", "test", "production"] = "development"
     document_max_upload_bytes: int = Field(default=50 * 1024 * 1024, ge=1)
     document_max_pdf_pages: int = Field(default=1000, ge=1)
@@ -123,3 +120,21 @@ class DocumentSettings(BaseSettings):
         if self.document_chunk_overlap_tokens >= self.document_chunk_size_tokens:
             raise ValueError("chunk overlap must be smaller than chunk size")
         return self
+
+
+class AuthSettings(BaseSettings):
+    model_config = Settings.model_config.copy()
+    app_env: Literal["development", "test", "production"] = "development"
+    auth_secret_key: SecretStr = Field(
+        default=SecretStr("development-only-change-this-key-to-a-random-secret"), min_length=32
+    )
+    auth_access_token_minutes: int = Field(default=15, ge=5, le=60)
+    auth_refresh_token_days: int = Field(default=30, ge=1, le=90)
+    auth_rate_limit_per_minute: int = Field(default=60, ge=1, le=1000)
+    cors_allowed_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
+
+    def validate_production_secret(self) -> None:
+        if self.app_env == "production" and self.auth_secret_key.get_secret_value().startswith(
+            "development-only-"
+        ):
+            raise ValueError("production_auth_secret_required")

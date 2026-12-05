@@ -24,7 +24,7 @@ PostgreSQL, object storage and Qdrant do not share one transaction. The workflow
 
 ## Run it
 
-`make setup` regenerates the lock-based environment and `.env.example` includes a locally generated `DOCUMENT_API_KEY`. Start dependencies and the API, then run a worker and scheduler in separate terminals:
+Start dependencies and the API, then run a worker and scheduler in separate terminals:
 
 ```sh
 make infra
@@ -33,18 +33,21 @@ make worker
 make scheduler
 ```
 
-Upload with the API key from the private `.env`:
+Register a user (passwords must contain at least 12 characters), then use the returned access token and workspace ID:
 
 ```sh
-set -a
-. ./.env
-set +a
+REGISTERED=$(curl -sS http://127.0.0.1:8000/api/v1/auth/register \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"reader@example.com","password":"correct horse battery staple"}')
+ACCESS_TOKEN=$(printf '%s' "$REGISTERED" | jq -r .access_token)
+WORKSPACE_ID=$(printf '%s' "$REGISTERED" | jq -r .workspace.id)
 curl -i -X POST http://127.0.0.1:8000/api/v1/documents \
-  -H "Authorization: Bearer $DOCUMENT_API_KEY" \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H "X-Workspace-ID: $WORKSPACE_ID" \
   -F "file=@docs/examples/sample_policy.md"
 ```
 
-Use the returned document ID with `GET /api/v1/documents/{id}` to follow `status` and `progress`, `GET /{id}/download` to download the original, `POST /{id}/retry` to create a new generation after failure or to reindex, and `DELETE /{id}` for asynchronous deletion. The current owner is a single server-configured identity (`DOCUMENT_OWNER_ID`) authenticated by one bearer secret. Replace this with real user/workspace authorization before multi-tenant deployment.
+Use the returned document ID with `GET /api/v1/documents/{id}` to follow status, `GET /{id}/progress` or SSE `GET /{id}/events` for job progress, `GET /{id}/download` to download the original, `POST /{id}/retry` to create a new generation, and `DELETE /{id}` for asynchronous deletion. Every request must include the access token and selected workspace header. Workspace roles and document ownership control membership, retry and deletion permissions.
 
 For semantic parsing of PDF, DOCX, PPTX, or image files, install the optional heavy dependencies with `cd backend && uv sync --locked --extra document-parsers`. Docling may download layout and OCR model assets the first time a worker starts. Run only trusted parser code with process/container memory, CPU and wall-clock limits; the Celery limits in this phase bound task time, while a dedicated sandbox/container resource policy is still needed for hostile inputs.
 
@@ -60,7 +63,7 @@ Known extraction limitations:
 - Password-protected/encrypted files, macros, embedded attachments, audio/video, HTML, RTF, legacy Office formats and archives-as-documents are unsupported. The system does not execute macros or follow embedded external links.
 - The initial chunk metadata carries one primary source location per chunk. A chunk spanning multiple pages/sheets does not yet carry a full per-span source map, so citation precision is bounded by the parser's provenance.
 - OCR/model dependencies are optional and heavyweight. Worker task limits alone do not replace OS/container memory, CPU, filesystem and network isolation.
-- Authentication is a shared bearer key for one configured owner, not a complete identity or authorization system. Enable TLS and secret management when deploying beyond loopback.
+- Phase 5 originally used a shared bearer key; Phase 8 replaces that boundary with signed user access tokens and workspace membership. Keep TLS, secret management, private infrastructure networking, and parser resource limits enabled in deployments.
 
 ## Concepts to remember
 

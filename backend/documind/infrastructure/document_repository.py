@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import builtins
 from collections.abc import Mapping
 from pathlib import Path
@@ -9,8 +10,13 @@ from typing import Any
 from uuid import UUID
 
 import psycopg
+from alembic.config import Config
+from psycopg.conninfo import conninfo_to_dict
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+from sqlalchemy import URL, create_engine
 
+from alembic import command
 from documind.application.documents import DocumentStatus
 
 
@@ -19,15 +25,32 @@ class DocumentRepository:
         self.conninfo = conninfo
 
     async def migrate(self) -> None:
-        async with await psycopg.AsyncConnection.connect(self.conninfo) as connection:
-            for migration in sorted(Path(__file__).with_name("migrations").glob("*.sql")):
-                await connection.execute(migration.read_text())
-            from documind.infrastructure.settings import DocumentSettings
+        await asyncio.to_thread(self._migrate_sync)
 
-            await connection.execute(
-                "UPDATE documents SET workspace_id=%s WHERE workspace_id='default'",
-                (DocumentSettings().document_workspace_id,),
-            )
+    def _migrate_sync(self) -> None:
+        settings = conninfo_to_dict(self.conninfo)
+
+        def setting(name: str) -> str | None:
+            value = settings.get(name)
+            return str(value) if value is not None else None
+
+        port = setting("port")
+        url = URL.create(
+            "postgresql+psycopg",
+            username=setting("user"),
+            password=setting("password"),
+            host=setting("host"),
+            port=int(port) if port is not None else None,
+            database=setting("dbname"),
+        )
+        engine = create_engine(url, pool_pre_ping=True)
+        config = Config(str(Path(__file__).resolve().parents[2] / "alembic.ini"))
+        try:
+            with engine.connect() as connection:
+                config.attributes["connection"] = connection
+                command.upgrade(config, "head")
+        finally:
+            engine.dispose()
 
     async def reserve(self, record: Mapping[str, Any]) -> tuple[dict[str, Any], bool]:
         query = """
@@ -37,7 +60,7 @@ class DocumentRepository:
             ) VALUES (
                 %(id)s, %(owner_id)s, %(workspace_id)s, %(filename)s, %(media_type)s, %(byte_size)s,
                 %(sha256)s, %(object_key)s, 'UPLOADED'
-            ) ON CONFLICT(owner_id, sha256) DO NOTHING RETURNING *
+            ) ON CONFLICT(workspace_id, sha256) DO NOTHING RETURNING *
         """
         async with await psycopg.AsyncConnection.connect(
             self.conninfo, row_factory=dict_row
@@ -47,15 +70,15 @@ class DocumentRepository:
             if row is None:
                 row = await (
                     await connection.execute(
-                        "SELECT * FROM documents WHERE owner_id=%s AND sha256=%s",
-                        (record["owner_id"], record["sha256"]),
+                        "SELECT * FROM documents WHERE workspace_id=%s AND sha256=%s",
+                        (record["workspace_id"], record["sha256"]),
                     )
                 ).fetchone()
             if row is None:
                 raise RuntimeError("document reservation disappeared")
             return dict(row), created
 
-    async def queue(self, document_id: UUID, owner_id: str) -> dict[str, Any]:
+    async def queue(self, document_id: UUID, workspace_id: str) -> dict[str, Any]:
         async with await psycopg.AsyncConnection.connect(
             self.conninfo, row_factory=dict_row
         ) as connection:
@@ -63,16 +86,16 @@ class DocumentRepository:
                 row = await (
                     await connection.execute(
                         """UPDATE documents SET status='QUEUED', progress=0, error_code=NULL,
-                        updated_at=now() WHERE id=%s AND owner_id=%s
+                        updated_at=now() WHERE id=%s AND workspace_id=%s
                         AND status IN ('UPLOADED','FAILED') RETURNING *""",
-                        (document_id, owner_id),
+                        (document_id, workspace_id),
                     )
                 ).fetchone()
                 if row is None:
                     row = await (
                         await connection.execute(
-                            "SELECT * FROM documents WHERE id=%s AND owner_id=%s",
-                            (document_id, owner_id),
+                            "SELECT * FROM documents WHERE id=%s AND workspace_id=%s",
+                            (document_id, workspace_id),
                         )
                     ).fetchone()
                     if row is None:
@@ -83,18 +106,41 @@ class DocumentRepository:
                     VALUES (%s,%s) ON CONFLICT DO NOTHING""",
                     (document_id, row["generation"]),
                 )
+                await connection.execute(
+                    """INSERT INTO ingestion_jobs(id,document_id,generation,status)
+                    VALUES (%s,%s,%s,'QUEUED') ON CONFLICT(document_id,generation)
+                    DO UPDATE SET status='QUEUED',progress=0,error_code=NULL,updated_at=now()""",
+                    (f"{document_id}:{row['generation']}", document_id, row["generation"]),
+                )
                 return dict(row)
 
-    async def get(self, document_id: UUID, owner_id: str) -> dict[str, Any] | None:
+    async def get(self, document_id: UUID, workspace_id: str) -> dict[str, Any] | None:
         async with await psycopg.AsyncConnection.connect(
             self.conninfo, row_factory=dict_row
         ) as connection:
             row = await (
                 await connection.execute(
-                    "SELECT * FROM documents WHERE id=%s AND owner_id=%s", (document_id, owner_id)
+                    "SELECT * FROM documents WHERE id=%s AND workspace_id=%s",
+                    (document_id, workspace_id),
                 )
             ).fetchone()
             return dict(row) if row else None
+
+    async def selected_documents(
+        self, document_ids: list[UUID], workspace_id: str
+    ) -> builtins.list[dict[str, Any]]:
+        if not document_ids:
+            return []
+        async with await psycopg.AsyncConnection.connect(
+            self.conninfo, row_factory=dict_row
+        ) as connection:
+            rows = await (
+                await connection.execute(
+                    "SELECT * FROM documents WHERE workspace_id=%s AND id=ANY(%s)",
+                    (workspace_id, document_ids),
+                )
+            ).fetchall()
+            return [dict(row) for row in rows]
 
     async def get_any(self, document_id: UUID) -> dict[str, Any] | None:
         async with await psycopg.AsyncConnection.connect(
@@ -123,6 +169,13 @@ class DocumentRepository:
                 )
             ).fetchone()
             if row:
+                await connection.execute(
+                    """INSERT INTO ingestion_jobs(id,document_id,generation,status,attempts)
+                    VALUES (%s,%s,%s,'EXTRACTING',1) ON CONFLICT(document_id,generation)
+                    DO UPDATE SET status='EXTRACTING',attempts=ingestion_jobs.attempts+1,
+                    updated_at=now()""",
+                    (f"{document_id}:{generation}", document_id, generation),
+                )
                 return dict(row)
             row = await (
                 await connection.execute(
@@ -132,14 +185,17 @@ class DocumentRepository:
             ).fetchone()
             return dict(row) if row else None
 
-    async def list(self, owner_id: str) -> builtins.list[dict[str, Any]]:
+    async def list(
+        self, workspace_id: str, *, limit: int = 50, offset: int = 0
+    ) -> builtins.list[dict[str, Any]]:
         async with await psycopg.AsyncConnection.connect(
             self.conninfo, row_factory=dict_row
         ) as connection:
             rows = await (
                 await connection.execute(
-                    "SELECT * FROM documents WHERE owner_id=%s ORDER BY created_at DESC",
-                    (owner_id,),
+                    """SELECT * FROM documents WHERE workspace_id=%s
+                    ORDER BY created_at DESC,id DESC LIMIT %s OFFSET %s""",
+                    (workspace_id, limit, offset),
                 )
             ).fetchall()
             return [dict(row) for row in rows]
@@ -153,24 +209,41 @@ class DocumentRepository:
         **extra: Any,
     ) -> bool:
         async with await psycopg.AsyncConnection.connect(self.conninfo) as connection:
-            cursor = await connection.execute(
-                """UPDATE documents SET status=%s, progress=%s,
+            async with connection.transaction():
+                cursor = await connection.execute(
+                    """UPDATE documents SET status=%s, progress=%s,
                 parser_name=COALESCE(%s,parser_name), chunk_count=COALESCE(%s,chunk_count),
                 error_code=%s, updated_at=now() WHERE id=%s AND generation=%s
                 AND status <> 'DELETING'""",
-                (
-                    status.value,
-                    progress,
-                    extra.get("parser_name"),
-                    extra.get("chunk_count"),
-                    extra.get("error_code"),
-                    document_id,
-                    generation,
-                ),
-            )
-            return cursor.rowcount == 1
+                    (
+                        status.value,
+                        progress,
+                        extra.get("parser_name"),
+                        extra.get("chunk_count"),
+                        extra.get("error_code"),
+                        document_id,
+                        generation,
+                    ),
+                )
+                if cursor.rowcount == 1:
+                    await connection.execute(
+                        """INSERT INTO ingestion_jobs
+                        (id,document_id,generation,status,progress,error_code)
+                        VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT(document_id,generation)
+                        DO UPDATE SET status=EXCLUDED.status,progress=EXCLUDED.progress,
+                        error_code=EXCLUDED.error_code,updated_at=now()""",
+                        (
+                            f"{document_id}:{generation}",
+                            document_id,
+                            generation,
+                            status.value,
+                            progress,
+                            extra.get("error_code"),
+                        ),
+                    )
+                return cursor.rowcount == 1
 
-    async def retry(self, document_id: UUID, owner_id: str) -> dict[str, Any]:
+    async def retry(self, document_id: UUID, workspace_id: str) -> dict[str, Any]:
         async with await psycopg.AsyncConnection.connect(
             self.conninfo, row_factory=dict_row
         ) as connection:
@@ -178,9 +251,10 @@ class DocumentRepository:
                 row = await (
                     await connection.execute(
                         """UPDATE documents SET generation=generation+1, status='QUEUED',
-                        progress=0, error_code=NULL, updated_at=now() WHERE id=%s AND owner_id=%s
+                        progress=0, error_code=NULL, updated_at=now()
+                        WHERE id=%s AND workspace_id=%s
                         AND status IN ('FAILED','INDEXED') RETURNING *""",
-                        (document_id, owner_id),
+                        (document_id, workspace_id),
                     )
                 ).fetchone()
                 if row is None:
@@ -189,24 +263,29 @@ class DocumentRepository:
                     "INSERT INTO ingestion_outbox(document_id,generation) VALUES (%s,%s)",
                     (document_id, row["generation"]),
                 )
+                await connection.execute(
+                    "INSERT INTO ingestion_jobs(id,document_id,generation,status) "
+                    "VALUES (%s,%s,%s,'QUEUED') ON CONFLICT(document_id,generation) DO NOTHING",
+                    (f"{document_id}:{row['generation']}", document_id, row["generation"]),
+                )
                 return dict(row)
 
-    async def mark_deleting(self, document_id: UUID, owner_id: str) -> dict[str, Any]:
+    async def mark_deleting(self, document_id: UUID, workspace_id: str) -> dict[str, Any]:
         async with await psycopg.AsyncConnection.connect(
             self.conninfo, row_factory=dict_row
         ) as connection:
             row = await (
                 await connection.execute(
                     """UPDATE documents SET status='DELETING',updated_at=now()
-                    WHERE id=%s AND owner_id=%s AND status <> 'DELETING' RETURNING *""",
-                    (document_id, owner_id),
+                    WHERE id=%s AND workspace_id=%s AND status <> 'DELETING' RETURNING *""",
+                    (document_id, workspace_id),
                 )
             ).fetchone()
             if row is None:
                 row = await (
                     await connection.execute(
-                        "SELECT * FROM documents WHERE id=%s AND owner_id=%s",
-                        (document_id, owner_id),
+                        "SELECT * FROM documents WHERE id=%s AND workspace_id=%s",
+                        (document_id, workspace_id),
                     )
                 ).fetchone()
             if row is None:
@@ -220,7 +299,7 @@ class DocumentRepository:
             async with connection.transaction():
                 rows = await (
                     await connection.execute(
-                        """SELECT o.document_id,o.generation FROM ingestion_outbox o
+                        """SELECT o.document_id,o.generation,d.workspace_id FROM ingestion_outbox o
                         JOIN documents d ON d.id=o.document_id WHERE o.dispatched_at IS NULL
                         AND d.status='QUEUED' ORDER BY o.id FOR UPDATE OF o SKIP LOCKED LIMIT %s""",
                         (limit,),
@@ -234,7 +313,8 @@ class DocumentRepository:
         ) as connection:
             rows = await (
                 await connection.execute(
-                    "SELECT id FROM documents WHERE status='DELETING' ORDER BY updated_at LIMIT %s",
+                    "SELECT id,workspace_id FROM documents WHERE status='DELETING' "
+                    "ORDER BY updated_at LIMIT %s",
                     (limit,),
                 )
             ).fetchall()
@@ -246,7 +326,7 @@ class DocumentRepository:
         ) as connection:
             rows = await (
                 await connection.execute(
-                    """SELECT id AS document_id,generation FROM documents
+                    """SELECT id AS document_id,generation,workspace_id FROM documents
                     WHERE status IN ('EXTRACTING','CHUNKING','EMBEDDING','INDEXING')
                     AND updated_at < now() - interval '20 minutes'
                     ORDER BY updated_at LIMIT %s""",
@@ -255,11 +335,85 @@ class DocumentRepository:
             ).fetchall()
             return [dict(row) for row in rows]
 
-    async def mark_dispatched(self, document_id: UUID, generation: int) -> None:
+    async def mark_dispatched(
+        self, document_id: UUID, generation: int, task_id: str | None = None
+    ) -> None:
         async with await psycopg.AsyncConnection.connect(self.conninfo) as connection:
             await connection.execute(
                 """UPDATE ingestion_outbox SET dispatched_at=now()
                 WHERE document_id=%s AND generation=%s""",
+                (document_id, generation),
+            )
+            await connection.execute(
+                "UPDATE ingestion_jobs SET celery_task_id=COALESCE(%s,celery_task_id),"
+                "updated_at=now() "
+                "WHERE document_id=%s AND generation=%s",
+                (task_id, document_id, generation),
+            )
+
+    async def store_indexed_chunks(
+        self,
+        row: Mapping[str, Any],
+        parser_name: str,
+        chunks: builtins.list[tuple[str, int, str, Mapping[str, Any], str | None]],
+    ) -> None:
+        document_id, generation = row["id"], int(row["generation"])
+        async with await psycopg.AsyncConnection.connect(self.conninfo) as connection:
+            async with connection.transaction():
+                await connection.execute(
+                    """INSERT INTO document_versions
+                    (id,document_id,generation,sha256,object_key,parser_name,chunk_count)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s)
+                    ON CONFLICT(document_id,generation) DO UPDATE SET
+                    parser_name=EXCLUDED.parser_name,chunk_count=EXCLUDED.chunk_count""",
+                    (
+                        f"{document_id}:{generation}",
+                        document_id,
+                        generation,
+                        str(row["sha256"]).strip(),
+                        row["object_key"],
+                        parser_name,
+                        len(chunks),
+                    ),
+                )
+                await connection.execute(
+                    "DELETE FROM document_chunks WHERE document_id=%s AND generation=%s",
+                    (document_id, generation),
+                )
+                for chunk_id, ordinal, content, metadata, vector_id in chunks:
+                    await connection.execute(
+                        """INSERT INTO document_chunks
+                        (id,document_id,generation,ordinal,content,source_metadata,vector_id)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s)""",
+                        (
+                            chunk_id,
+                            document_id,
+                            generation,
+                            ordinal,
+                            content,
+                            Jsonb(dict(metadata)),
+                            vector_id,
+                        ),
+                    )
+
+    async def get_job(self, document_id: UUID, workspace_id: str) -> dict[str, Any] | None:
+        async with await psycopg.AsyncConnection.connect(
+            self.conninfo, row_factory=dict_row
+        ) as connection:
+            row = await (
+                await connection.execute(
+                    """SELECT j.* FROM ingestion_jobs j JOIN documents d ON d.id=j.document_id
+                    WHERE j.document_id=%s AND d.workspace_id=%s
+                    ORDER BY j.generation DESC LIMIT 1""",
+                    (document_id, workspace_id),
+                )
+            ).fetchone()
+            return dict(row) if row else None
+
+    async def delete_generation_metadata(self, document_id: UUID, generation: int) -> None:
+        async with await psycopg.AsyncConnection.connect(self.conninfo) as connection:
+            await connection.execute(
+                "DELETE FROM document_versions WHERE document_id=%s AND generation=%s",
                 (document_id, generation),
             )
 

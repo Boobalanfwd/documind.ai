@@ -1,31 +1,26 @@
 """Authenticated document upload, status, download, retry, and delete endpoints."""
 
-import secrets
+# FastAPI dependency declarations intentionally evaluate Depends at definition time.
+# ruff: noqa: B008
+
+import asyncio
+import json
+from collections.abc import AsyncIterator
 from typing import Any
 from urllib.parse import quote
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, File, Header, HTTPException, UploadFile, status
-from fastapi.responses import Response
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi.responses import Response, StreamingResponse
 
 from documind.application.documents import DocumentError, DocumentStatus, validate_upload
 from documind.infrastructure.ingestion_tasks import delete_document, ingest_document
 from documind.infrastructure.object_storage import S3ObjectStorage
-from documind.infrastructure.runtime import repository
+from documind.infrastructure.runtime import application_repository, repository
 from documind.infrastructure.settings import DocumentSettings
+from documind.presentation.dependencies import current_user, workspace_context
 
 router = APIRouter(prefix="/api/v1/documents", tags=["documents"])
-
-
-def _authorize(authorization: str | None = Header(default=None)) -> str:
-    settings = DocumentSettings()
-    supplied = authorization.removeprefix("Bearer ") if authorization else ""
-    expected = settings.document_api_key.get_secret_value()
-    if not secrets.compare_digest(supplied, expected):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="unauthorized")
-    if settings.app_env == "production" and expected == "local-only-change-me":
-        raise HTTPException(status_code=503, detail="document authentication is not configured")
-    return settings.document_owner_id
 
 
 def _public(row: dict[str, Any]) -> dict[str, Any]:
@@ -39,7 +34,8 @@ def _public(row: dict[str, Any]) -> dict[str, Any]:
 @router.post("", status_code=status.HTTP_202_ACCEPTED)
 async def upload_document(
     file: UploadFile = File(...),  # noqa: B008
-    owner_id: str = Depends(_authorize),  # noqa: B008
+    user: dict[str, Any] = Depends(current_user),
+    workspace_id: str = Depends(workspace_context),
 ) -> dict[str, Any]:
     settings = DocumentSettings()
     content = await file.read(settings.document_max_upload_bytes + 1)
@@ -59,45 +55,57 @@ async def upload_document(
     row, created = await repo.reserve(
         {
             "id": doc_id,
-            "owner_id": owner_id,
-            "workspace_id": settings.document_workspace_id,
+            "owner_id": str(user["id"]),
+            "workspace_id": workspace_id,
             "filename": validated.filename,
             "media_type": validated.media_type,
             "byte_size": validated.size_bytes,
             "sha256": validated.sha256,
-            "object_key": f"{owner_id}/{doc_id}/{validated.sha256}",
+            "object_key": f"{workspace_id}/{doc_id}/{validated.sha256}",
         }
     )
     if created or row["status"] == DocumentStatus.UPLOADED.value:
         storage = S3ObjectStorage.from_env()
         await storage.put(str(row["object_key"]), content, validated.media_type)
-        row = await repo.queue(row["id"], owner_id)
+        row = await repo.queue(row["id"], workspace_id)
     if row["status"] == DocumentStatus.QUEUED.value:
         try:
-            ingest_document.delay(str(row["id"]), int(row["generation"]))
-            await repo.mark_dispatched(row["id"], int(row["generation"]))
+            task = ingest_document.delay(str(row["id"]), int(row["generation"]), workspace_id)
+            await repo.mark_dispatched(row["id"], int(row["generation"]), task.id)
         except Exception:
             # Durable outbox stays pending for the periodic dispatcher.
             pass
+    await application_repository().record_audit(
+        str(user["id"]), workspace_id, "document.uploaded", "document", str(row["id"])
+    )
     return _public(row)
 
 
 @router.get("")
-async def list_documents(owner_id: str = Depends(_authorize)) -> list[dict[str, Any]]:
-    return [_public(row) for row in await repository().list(owner_id)]
+async def list_documents(
+    workspace_id: str = Depends(workspace_context),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> dict[str, Any]:
+    rows = await repository().list(workspace_id, limit=limit, offset=offset)
+    return {"items": [_public(row) for row in rows], "limit": limit, "offset": offset}
 
 
 @router.get("/{document_id}")
-async def get_document(document_id: UUID, owner_id: str = Depends(_authorize)) -> dict[str, Any]:
-    row = await repository().get(document_id, owner_id)
+async def get_document(
+    document_id: UUID, workspace_id: str = Depends(workspace_context)
+) -> dict[str, Any]:
+    row = await repository().get(document_id, workspace_id)
     if row is None:
         raise HTTPException(status_code=404, detail="document_not_found")
     return _public(row)
 
 
 @router.get("/{document_id}/download")
-async def download_document(document_id: UUID, owner_id: str = Depends(_authorize)) -> Response:
-    row = await repository().get(document_id, owner_id)
+async def download_document(
+    document_id: UUID, workspace_id: str = Depends(workspace_context)
+) -> Response:
+    row = await repository().get(document_id, workspace_id)
     if row is None or row["status"] == DocumentStatus.DELETING.value:
         raise HTTPException(status_code=404, detail="document_not_found")
     content = await S3ObjectStorage.from_env().get(str(row["object_key"]))
@@ -113,33 +121,104 @@ async def download_document(document_id: UUID, owner_id: str = Depends(_authoriz
 
 
 @router.post("/{document_id}/retry", status_code=status.HTTP_202_ACCEPTED)
-async def retry_document(document_id: UUID, owner_id: str = Depends(_authorize)) -> dict[str, Any]:
+async def retry_document(
+    document_id: UUID,
+    user: dict[str, Any] = Depends(current_user),
+    workspace_id: str = Depends(workspace_context),
+) -> dict[str, Any]:
+    await _require_document_manager(document_id, workspace_id, user)
     try:
-        row = await repository().retry(document_id, owner_id)
+        row = await repository().retry(document_id, workspace_id)
     except KeyError as exc:
         raise HTTPException(
             status_code=409 if str(exc) == "'document_not_retryable'" else 404,
             detail=str(exc).strip("'"),
         ) from None
     try:
-        ingest_document.delay(str(document_id), int(row["generation"]))
-        await repository().mark_dispatched(document_id, int(row["generation"]))
+        task = ingest_document.delay(str(document_id), int(row["generation"]), workspace_id)
+        await repository().mark_dispatched(document_id, int(row["generation"]), task.id)
     except Exception:
         pass
+    await application_repository().record_audit(
+        str(user["id"]), workspace_id, "document.retried", "document", str(document_id)
+    )
     return _public(row)
 
 
 @router.delete("/{document_id}", status_code=status.HTTP_202_ACCEPTED)
 async def delete_document_endpoint(
-    document_id: UUID, owner_id: str = Depends(_authorize)
+    document_id: UUID,
+    user: dict[str, Any] = Depends(current_user),
+    workspace_id: str = Depends(workspace_context),
 ) -> dict[str, Any]:
+    await _require_document_manager(document_id, workspace_id, user)
     try:
-        row = await repository().mark_deleting(document_id, owner_id)
+        row = await repository().mark_deleting(document_id, workspace_id)
     except KeyError:
         raise HTTPException(status_code=404, detail="document_not_found") from None
     try:
-        delete_document.delay(str(document_id))
+        delete_document.delay(str(document_id), workspace_id)
     except Exception:
         # The periodic dispatcher will redispatch the durable DELETING state.
         pass
+    await application_repository().record_audit(
+        str(user["id"]), workspace_id, "document.deletion_requested", "document", str(document_id)
+    )
     return _public(row)
+
+
+async def _require_document_manager(
+    document_id: UUID, workspace_id: str, user: dict[str, Any]
+) -> None:
+    row = await repository().get(document_id, workspace_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="document_not_found")
+    role = await application_repository().member_role(str(user["id"]), workspace_id)
+    if str(row["owner_id"]) != str(user["id"]) and role not in {"owner", "admin"}:
+        raise HTTPException(status_code=403, detail="document_owner_or_admin_required")
+
+
+@router.get("/{document_id}/events")
+async def document_progress_events(
+    document_id: UUID, workspace_id: str = Depends(workspace_context)
+) -> StreamingResponse:
+    row = await repository().get(document_id, workspace_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="document_not_found")
+
+    async def events() -> AsyncIterator[str]:
+        terminal = {"INDEXED", "FAILED", "DELETING"}
+        for _ in range(240):
+            current = await repository().get(document_id, workspace_id)
+            if current is None:
+                yield "event: deleted\ndata: {}\n\n"
+                return
+            payload = json.dumps(
+                {
+                    "document_id": str(document_id),
+                    "status": current["status"],
+                    "progress": current["progress"],
+                    "error_code": current["error_code"],
+                }
+            )
+            yield f"event: progress\ndata: {payload}\n\n"
+            if current["status"] in terminal:
+                return
+            await asyncio.sleep(1)
+
+    return StreamingResponse(
+        events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"}
+    )
+
+
+@router.get("/{document_id}/progress")
+async def ingestion_progress(
+    document_id: UUID, workspace_id: str = Depends(workspace_context)
+) -> dict[str, Any]:
+    job = await repository().get_job(document_id, workspace_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="ingestion_job_not_found")
+    return {
+        key: (value.isoformat() if hasattr(value, "isoformat") else value)
+        for key, value in job.items()
+    }

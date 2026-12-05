@@ -127,6 +127,21 @@ class IngestionPipeline:
             await self.search.index(documents)
             if self.advanced_search:
                 await self.advanced_search.index(self._child_documents(chunks, documents))
+            metadata_by_chunk = {identifier: metadata for identifier, _, metadata in documents}
+            await self.repository.store_indexed_chunks(
+                row,
+                parsed.parser,
+                [
+                    (
+                        chunk.chunk_id,
+                        chunk.ordinal,
+                        chunk.text,
+                        metadata_by_chunk[chunk.chunk_id],
+                        chunk.chunk_id,
+                    )
+                    for chunk in chunks
+                ],
+            )
             for old_generation in range(1, generation):
                 await self.vectors.delete_by_filter(
                     {"document_id": str(document_id), "generation": old_generation}
@@ -173,6 +188,7 @@ class IngestionPipeline:
             await self.advanced_search.vectors.delete_by_filter(
                 {"document_id": str(document_id), "generation": generation}
             )
+        await self.repository.delete_generation_metadata(document_id, generation)
 
     def _child_documents(
         self,

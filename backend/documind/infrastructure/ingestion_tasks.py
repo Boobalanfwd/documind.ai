@@ -15,9 +15,9 @@ from documind.infrastructure.vectors import QdrantVectorStore
 
 
 @celery_app.task(bind=True, name="documind.ingest_document", acks_late=True, max_retries=3)  # type: ignore[untyped-decorator]
-def ingest_document(self: Any, document_id: str, generation: int) -> None:
+def ingest_document(self: Any, document_id: str, generation: int, workspace_id: str) -> None:
     try:
-        run(_process(UUID(document_id), generation))
+        run(_process(UUID(document_id), generation, workspace_id))
     except DocumentError:
         return
     except Exception as exc:
@@ -39,7 +39,10 @@ def ingest_document(self: Any, document_id: str, generation: int) -> None:
         ) from exc
 
 
-async def _process(document_id: UUID, generation: int) -> None:
+async def _process(document_id: UUID, generation: int, workspace_id: str) -> None:
+    row = await repository().get_any(document_id)
+    if row is None or str(row["workspace_id"]) != workspace_id:
+        return
     async with open_ingestion_pipeline() as pipeline:
         await pipeline.process(document_id, generation)
 
@@ -52,15 +55,17 @@ async def _process(document_id: UUID, generation: int) -> None:
     retry_jitter=True,
     max_retries=5,
 )  # type: ignore[untyped-decorator]
-def delete_document(document_id: str) -> None:
-    run(_delete(UUID(document_id)))
+def delete_document(document_id: str, workspace_id: str) -> None:
+    run(_delete(UUID(document_id), workspace_id))
 
 
-async def _delete(document_id: UUID) -> None:
+async def _delete(document_id: UUID, workspace_id: str) -> None:
     repo = repository()
     row = await repo.get_any(document_id)
     if row is None:
         return
+    if str(row["workspace_id"]) != workspace_id:
+        raise ValueError("background_workspace_scope_mismatch")
     base, embedding, rag = Settings(), EmbeddingSettings(), RAGSettings()
     client = AsyncQdrantClient(
         host=embedding.qdrant_host,
@@ -80,8 +85,14 @@ async def _delete(document_id: UUID) -> None:
                 embedding_model="unused-for-delete",
                 embedding_version="unused-for-delete",
             )
-            await vectors.delete_by_filter({"document_id": str(document_id)})
-        await S3ObjectStorage.from_env().delete(str(row["object_key"]))
+            await vectors.delete_by_filter(
+                {"workspace_id": workspace_id, "document_id": str(document_id)}
+            )
+        object_key = str(row["object_key"])
+        allowed_prefixes = (f"{workspace_id}/", f"{row['owner_id']}/")
+        if not object_key.startswith(allowed_prefixes):
+            raise ValueError("object_storage_scope_mismatch")
+        await S3ObjectStorage.from_env().delete(object_key)
         await repo.delete_record(document_id, str(row["owner_id"]))
     finally:
         await client.close()
@@ -95,9 +106,13 @@ def dispatch_outbox() -> None:
 async def _dispatch() -> None:
     repo = repository()
     for row in await repo.claim_outbox():
-        ingest_document.delay(str(row["document_id"]), int(row["generation"]))
-        await repo.mark_dispatched(row["document_id"], int(row["generation"]))
+        task = ingest_document.delay(
+            str(row["document_id"]), int(row["generation"]), str(row["workspace_id"])
+        )
+        await repo.mark_dispatched(row["document_id"], int(row["generation"]), task.id)
     for row in await repo.claim_deletions():
-        delete_document.delay(str(row["id"]))
+        delete_document.delay(str(row["id"]), str(row["workspace_id"]))
     for row in await repo.claim_stale_processing():
-        ingest_document.delay(str(row["document_id"]), int(row["generation"]))
+        ingest_document.delay(
+            str(row["document_id"]), int(row["generation"]), str(row["workspace_id"])
+        )

@@ -1,6 +1,6 @@
 # DocuMind AI architecture
 
-Design baseline. Runtime components enter the project in the order defined in [the roadmap](ROADMAP.md).
+Design baseline. The project now includes the Phase 8 authenticated backend described below; remaining implementation follows [the roadmap](ROADMAP.md).
 
 ## Follow one question
 
@@ -11,6 +11,8 @@ Suppose an employee asks “How long do I have to submit expenses?” A policy P
 Phase 5 implements the document-ingestion boundary in [the ingestion guide](docs/architecture/document-ingestion.md): FastAPI validates and stores uploads, PostgreSQL owns lifecycle state and a transactional outbox, Celery/Redis carries background work, Docling is an optional structure/OCR adapter, and Qdrant receives generation-tagged chunks through the existing vector-store abstraction. The current authentication is one server-configured API key/owner and is intended for local single-owner use pending the identity phase.
 
 Phase 6 adds an [advanced retrieval layer](docs/architecture/advanced-retrieval.md) beside the baseline. Baseline parent vectors and advanced child vectors live in separate Qdrant collections. Dense retrieval, exact BM25 over authorized payloads, RRF fusion, optional local cross-encoder reranking, multi-query rewriting, parent hydration and token-aware context selection are independently composable. The active authorization scope is resolved from PostgreSQL before search and is checked again on returned payloads.
+
+Phase 8 adds registered users, rotating refresh tokens, workspace membership, scoped document/RAG APIs, persisted conversations and citations. PostgreSQL holds relational records, Redis applies request limits, and an outbox plus idempotent Celery jobs coordinates object storage and Qdrant. Authenticated API requests carry a bearer access token and `X-Workspace-ID`. See [the production backend guide](docs/architecture/production-backend.md) for the ER diagram, migrations, endpoints and recovery flow.
 
 The Next.js client calls a versioned FastAPI API behind Nginx. The API and Celery workers run separate processes built from one Python application. A composition root constructs concrete repositories and model clients at startup and injects them into use cases. HTTP handlers validate inputs, call a use case and serialize its result. Workers call the same application layer. Business rules can be tested with small in-memory substitutes. Introduce a protocol when a use case actually needs an external capability.
 

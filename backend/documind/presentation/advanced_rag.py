@@ -1,23 +1,25 @@
-"""Authorized conversational RAG endpoint over selected documents in one workspace."""
+"""Workspace-authorized RAG chat and citation APIs."""
 
-from typing import Literal
-from uuid import UUID
+# FastAPI dependency declarations intentionally evaluate Depends at definition time.
+# ruff: noqa: B008
+
+import json
+import time
+from collections.abc import AsyncIterator, Mapping, Sequence
+from typing import Any, Literal
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictStr
 
 from documind.application.advanced_retrieval import RetrievalScope
 from documind.application.llm import Message
 from documind.application.rag import RAGError
 from documind.infrastructure.rag import open_advanced_rag
-from documind.infrastructure.runtime import repository
-from documind.infrastructure.settings import (
-    DocumentSettings,
-    EmbeddingSettings,
-    LLMSettings,
-    RAGSettings,
-)
-from documind.presentation.documents import _authorize
+from documind.infrastructure.runtime import application_repository, repository
+from documind.infrastructure.settings import EmbeddingSettings, LLMSettings, RAGSettings
+from documind.presentation.dependencies import current_user, workspace_context
 
 router = APIRouter(prefix="/api/v1/rag", tags=["rag"])
 
@@ -33,34 +35,54 @@ class QuestionRequest(BaseModel):
     question: StrictStr = Field(min_length=1, max_length=6000)
     document_ids: list[UUID] = Field(min_length=1, max_length=20)
     history: list[ConversationTurn] = Field(default_factory=list, max_length=6)
+    conversation_id: UUID | None = None
 
 
-@router.post("/answer")
-async def answer_question(
-    request: QuestionRequest,
-    owner_id: str = Depends(_authorize),
-) -> dict[str, object]:
-    documents = await repository().list(owner_id)
-    by_id = {UUID(str(row["id"])): row for row in documents}
-    workspace_id = DocumentSettings().document_workspace_id
-    selected = []
-    for document_id in dict.fromkeys(request.document_ids):
-        row = by_id.get(document_id)
-        if row is None or row.get("workspace_id") != workspace_id:
-            raise HTTPException(status_code=404, detail="document_not_found")
-        if row.get("status") != "INDEXED":
-            raise HTTPException(status_code=409, detail="document_not_indexed")
-        selected.append(str(document_id))
+class ConversationQuestion(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    question: StrictStr = Field(min_length=1, max_length=6000)
+    document_ids: list[UUID] = Field(min_length=1, max_length=20)
 
-    scope = RetrievalScope(workspace_id, frozenset(selected))
-    history = [Message(turn.role, turn.content) for turn in request.history]
+
+async def answer_in_workspace(
+    question: str,
+    document_ids: Sequence[UUID],
+    *,
+    user_id: str,
+    workspace_id: str,
+    history: Sequence[Message] = (),
+    conversation_id: str | None = None,
+) -> dict[str, Any]:
+    unique_ids = list(dict.fromkeys(document_ids))
+    rows = await repository().selected_documents(unique_ids, workspace_id)
+    by_id = {UUID(str(row["id"])): row for row in rows}
+    if len(by_id) != len(unique_ids):
+        raise HTTPException(status_code=404, detail="document_not_found")
+    if any(row["status"] != "INDEXED" for row in rows):
+        raise HTTPException(status_code=409, detail="document_not_indexed")
+
+    if conversation_id:
+        conversation = await application_repository().get_conversation(
+            conversation_id, user_id, workspace_id
+        )
+        if conversation is None:
+            raise HTTPException(status_code=404, detail="conversation_not_found")
+        stored = await application_repository().conversation_messages(conversation_id, limit=6)
+        history = [Message(item["role"], item["content"]) for item in stored]
+
+    scope = RetrievalScope(workspace_id, frozenset(str(identifier) for identifier in unique_ids))
+    started = time.monotonic()
     try:
         async with open_advanced_rag(RAGSettings(), EmbeddingSettings(), LLMSettings()) as engine:
-            response = await engine.answer(request.question, scope=scope, history=history)
+            response = await engine.answer(question, scope=scope, history=history)
     except RAGError as exc:
         raise HTTPException(status_code=422, detail=exc.code) from None
-    citations = {
-        citation.chunk_id: {
+
+    citations: dict[str, dict[str, Any]] = {}
+    for citation in response.citations:
+        citation_id = str(uuid4()) if conversation_id else None
+        citations[citation.chunk_id] = {
+            "citation_id": citation_id,
             "chunk_id": citation.chunk_id,
             "document_id": citation.document_id,
             "filename": str(by_id[UUID(citation.document_id)]["filename"]),
@@ -68,12 +90,33 @@ async def answer_question(
             "location": citation.location,
             "text": citation.text,
         }
-        for citation in response.citations
-    }
+
+    message_id: str | None = None
+    if conversation_id:
+        persisted_citations: list[Mapping[str, Any]] = [
+            {
+                **citation,
+                "citation_id": citation["citation_id"],
+            }
+            for citation in citations.values()
+        ]
+        message_id = await application_repository().save_answer(
+            user_id=user_id,
+            workspace_id=workspace_id,
+            conversation_id=conversation_id,
+            question=question,
+            answer=response.answer,
+            status=response.status.value,
+            citations=persisted_citations,
+            duration_ms=int((time.monotonic() - started) * 1000),
+        )
+
     return {
         "answer": response.answer,
         "status": response.status.value,
         "abstained": response.abstained,
+        "conversation_id": conversation_id,
+        "message_id": message_id,
         "claims": [
             {
                 "text": claim.text,
@@ -82,4 +125,68 @@ async def answer_question(
             for claim in response.claims
         ],
         "citations": list(citations.values()),
+    }
+
+
+@router.post("/answer")
+async def answer_question(
+    request: QuestionRequest,
+    user: dict[str, Any] = Depends(current_user),
+    workspace_id: str = Depends(workspace_context),
+) -> dict[str, Any]:
+    history = [Message(turn.role, turn.content) for turn in request.history]
+    return await answer_in_workspace(
+        request.question,
+        request.document_ids,
+        user_id=str(user["id"]),
+        workspace_id=workspace_id,
+        history=history,
+        conversation_id=str(request.conversation_id) if request.conversation_id else None,
+    )
+
+
+@router.post("/answer/stream")
+async def stream_answer(
+    request: QuestionRequest,
+    user: dict[str, Any] = Depends(current_user),
+    workspace_id: str = Depends(workspace_context),
+) -> StreamingResponse:
+    """SSE returns only the fully validated answer; no raw model token is streamed."""
+
+    result = await answer_in_workspace(
+        request.question,
+        request.document_ids,
+        user_id=str(user["id"]),
+        workspace_id=workspace_id,
+        history=[Message(turn.role, turn.content) for turn in request.history],
+        conversation_id=str(request.conversation_id) if request.conversation_id else None,
+    )
+
+    async def events() -> AsyncIterator[str]:
+        yield f"event: answer\ndata: {json.dumps(result, ensure_ascii=False)}\n\n"
+
+    return StreamingResponse(
+        events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"}
+    )
+
+
+@router.get("/citations/{citation_id}")
+async def get_citation(
+    citation_id: UUID,
+    user: dict[str, Any] = Depends(current_user),
+    workspace_id: str = Depends(workspace_context),
+) -> dict[str, Any]:
+    citation = await application_repository().citation(
+        str(citation_id), str(user["id"]), workspace_id
+    )
+    if citation is None:
+        raise HTTPException(status_code=404, detail="citation_not_found")
+    return {
+        "id": citation["id"],
+        "message_id": citation["message_id"],
+        "document_id": str(citation["document_id"]),
+        "filename": citation["filename"],
+        "chunk_id": citation["chunk_id"],
+        "text": citation["content"],
+        "location": citation["chunk_metadata"],
     }

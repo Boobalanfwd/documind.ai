@@ -9,6 +9,7 @@ from qdrant_client import AsyncQdrantClient
 
 from documind.application.embeddings import EmbeddingError, EmbeddingProvider
 from documind.application.retrieval import SemanticSearch
+from documind.infrastructure.application_repository import ApplicationRepository
 from documind.infrastructure.document_repository import DocumentRepository
 from documind.infrastructure.embeddings import Model2VecEmbeddingProvider, OpenAIEmbeddingProvider
 from documind.infrastructure.ingestion import IngestionPipeline
@@ -25,6 +26,19 @@ from documind.infrastructure.vectors import QdrantVectorStore
 def repository() -> DocumentRepository:
     base = Settings()
     return DocumentRepository(
+        make_conninfo(
+            host="127.0.0.1",
+            port=base.postgres_port,
+            dbname=base.postgres_db,
+            user=base.postgres_user,
+            password=base.postgres_password.get_secret_value(),
+        )
+    )
+
+
+def application_repository() -> ApplicationRepository:
+    base = Settings()
+    return ApplicationRepository(
         make_conninfo(
             host="127.0.0.1",
             port=base.postgres_port,

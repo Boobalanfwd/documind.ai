@@ -49,7 +49,13 @@ def install_http(app: FastAPI) -> None:
 
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException) -> Response:
-        response = error(request, exc.status_code, HTTPStatus(exc.status_code).name.lower())
+        status_code = HTTPStatus(exc.status_code)
+        code = (
+            status_code.name.lower()
+            if not isinstance(exc.detail, str) or exc.detail == status_code.phrase
+            else exc.detail
+        )
+        response = error(request, exc.status_code, code)
         response.headers.update(exc.headers or {})
         return response
 

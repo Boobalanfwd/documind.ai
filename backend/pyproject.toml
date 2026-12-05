@@ -19,6 +19,8 @@ dependencies = [
     "celery[redis]>=5.7.0",
     "python-multipart>=0.0.20",
     "openpyxl>=3.1.5",
+    "sqlalchemy>=2.1.10",
+    "alembic>=1.20.1",
 ]
 
 [project.optional-dependencies]
