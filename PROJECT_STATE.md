@@ -80,3 +80,15 @@ See [embeddings and vector search](docs/architecture/embeddings-and-vector-searc
 | Verification | Pytest covers page extraction, chunk overlap, context budget, Qdrant scope, citations, access denial, model abstention, no-evidence abstention and invalid citations. |
 
 The step-by-step explanation is [RAG fundamentals](docs/architecture/rag-fundamentals.md). These tests use generated text PDFs, a deterministic embedding fixture, the real Qdrant in-memory client and the Phase 2 structured-output validator. A paid generation call and live service stack were not used. The CLI treats the provided PDF as the only authorized document; shared services must supply `authorized_document_ids` from real identity checks before use. The tiktoken model vocabulary downloads on first use unless cached. Suggested commit: `feat: add document-scoped PDF RAG pipeline`.
+
+## Phase 5 acceptance · production-oriented document ingestion
+
+| Criterion | Evidence |
+|---|---|
+| Finite format and parser boundary | `DocumentParser` contract and allowlisted registry; UTF-8 text/Markdown, CSV and XLSX adapters; optional Docling parser for PDF, scanned PDF, DOCX, PPTX and text images. Signature, MIME derivation, byte, archive, row/cell and PDF page limits reject unsafe or unsupported input. |
+| Source structure | Parser blocks retain text kind, heading path and available page/slide/sheet/row/line provenance. Chunk payloads retain source filename/checksum, parser, generation and embedding model/version. |
+| Asynchronous, retryable indexing | PostgreSQL document statuses plus transactional outbox; Redis/Celery worker and beat dispatcher; bounded batches, deterministic generation IDs, retry/reindex, progress and generation cleanup. |
+| Original file lifecycle | Boto3 S3-compatible MinIO adapter stores originals at server-generated private keys. Authenticated status/download/retry/delete endpoints are scoped to the configured owner. Qdrant payload deletion and object deletion are repeatable, and DELETING records are redispatched. |
+| Verification | Unit tests cover signatures, parser bounds, text/Markdown/CSV extraction, chunk determinism, checksum integrity and partial vector failure. Native in-memory Qdrant verifies generation-filter deletion. `ruff`, strict `mypy` and offline pytest run as repository gates. |
+
+See [Document ingestion](docs/architecture/document-ingestion.md) for the internal flow, local commands, supported formats and extraction limitations. The local venv used locked base dependencies; Docling OCR extraction itself was not run because the optional parser extra and OCR models are not installed. No live PostgreSQL/Redis/MinIO/Qdrant upload-to-worker workflow was run in this environment. Authentication is a shared bearer key for one configured owner, not multi-tenant identity. Suggested commit: `feat: add async document ingestion pipeline`.

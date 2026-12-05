@@ -51,8 +51,9 @@ class TextChunk:
 class Citation:
     chunk_id: str
     document_id: str
-    page_number: int
+    page_number: int | None
     text: str
+    location: dict[str, object]
 
 
 @dataclass(frozen=True)
@@ -201,11 +202,24 @@ class RAGEngine:
     @staticmethod
     def _resolve_citation(result: SearchResult, document_id: str) -> Citation:
         try:
-            page_number = int(result.metadata["page_number"])
             chunk_id = str(result.metadata["chunk_id"])
             stored_document_id = str(result.metadata["document_id"])
+            page_number = (
+                int(result.metadata["page_number"])
+                if result.metadata.get("page_number") is not None
+                else None
+            )
         except (KeyError, TypeError, ValueError):
             raise RAGError("citation_metadata_missing") from None
         if stored_document_id != document_id:
             raise RAGError("retrieval_scope_violation")
-        return Citation(chunk_id, stored_document_id, page_number, result.text)
+        location_keys = {
+            "page_number",
+            "slide_number",
+            "sheet",
+            "row",
+            "line",
+            "cell_range",
+        }
+        location = {key: result.metadata[key] for key in location_keys if key in result.metadata}
+        return Citation(chunk_id, stored_document_id, page_number, result.text, location)

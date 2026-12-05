@@ -1,0 +1,108 @@
+"""Per-task dependency composition; clients are opened and closed for every worker task."""
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+import openai
+from psycopg.conninfo import make_conninfo
+from qdrant_client import AsyncQdrantClient
+
+from documind.application.embeddings import EmbeddingError, EmbeddingProvider
+from documind.application.retrieval import SemanticSearch
+from documind.infrastructure.document_repository import DocumentRepository
+from documind.infrastructure.embeddings import Model2VecEmbeddingProvider, OpenAIEmbeddingProvider
+from documind.infrastructure.ingestion import IngestionPipeline
+from documind.infrastructure.object_storage import S3ObjectStorage
+from documind.infrastructure.settings import (
+    DocumentSettings,
+    EmbeddingSettings,
+    RAGSettings,
+    Settings,
+)
+from documind.infrastructure.vectors import QdrantVectorStore
+
+
+def repository() -> DocumentRepository:
+    base = Settings()
+    return DocumentRepository(
+        make_conninfo(
+            host="127.0.0.1",
+            port=base.postgres_port,
+            dbname=base.postgres_db,
+            user=base.postgres_user,
+            password=base.postgres_password.get_secret_value(),
+        )
+    )
+
+
+@asynccontextmanager
+async def open_ingestion_pipeline() -> AsyncIterator[IngestionPipeline]:
+    base, docs, embedding = Settings(), DocumentSettings(), EmbeddingSettings()
+    rag = RAGSettings()
+    repo = repository()
+    storage = S3ObjectStorage.from_env()
+    provider: EmbeddingProvider
+    if embedding.embedding_provider == "model2vec":
+        provider = Model2VecEmbeddingProvider(embedding.local_embedding_model)
+    else:
+        if not embedding.openai_api_key:
+            raise EmbeddingError("provider_key_missing")
+        async with openai.AsyncOpenAI(
+            api_key=embedding.openai_api_key.get_secret_value(),
+            timeout=embedding.embedding_timeout_seconds,
+            max_retries=0,
+        ) as openai_client:
+            async with _with_vector_client(
+                base,
+                docs,
+                rag,
+                embedding,
+                OpenAIEmbeddingProvider(openai_client, embedding),
+                repo,
+                storage,
+            ) as pipeline:
+                yield pipeline
+        return
+    async with _with_vector_client(base, docs, rag, embedding, provider, repo, storage) as pipeline:
+        yield pipeline
+
+
+@asynccontextmanager
+async def _with_vector_client(
+    base: Settings,
+    docs: DocumentSettings,
+    rag: RAGSettings,
+    embedding: EmbeddingSettings,
+    provider: EmbeddingProvider,
+    repo: DocumentRepository,
+    storage: S3ObjectStorage,
+) -> AsyncIterator[IngestionPipeline]:
+    client = AsyncQdrantClient(
+        host=embedding.qdrant_host,
+        port=embedding.qdrant_port,
+        api_key=embedding.qdrant_api_key.get_secret_value()
+        if embedding.qdrant_api_key
+        else base.qdrant_api_key.get_secret_value(),
+        timeout=int(embedding.embedding_timeout_seconds),
+    )
+    try:
+        store = QdrantVectorStore(
+            client,
+            rag.rag_collection,
+            provider.dimensions,
+            embedding_model=provider.model,
+            embedding_version=provider.version,
+        )
+        await store.ensure_collection()
+        search = SemanticSearch(provider, store)
+        yield IngestionPipeline(
+            repo,
+            storage,
+            search,
+            max_pdf_pages=docs.document_max_pdf_pages,
+            chunk_size=docs.document_chunk_size_tokens,
+            overlap=docs.document_chunk_overlap_tokens,
+            tokenizer_model=rag.rag_chunk_tokenizer_model,
+        )
+    finally:
+        await client.close()

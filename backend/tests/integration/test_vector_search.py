@@ -166,3 +166,38 @@ def test_upsert_rejects_other_embedding_model():
                 await store.upsert([document])
 
     asyncio.run(run())
+
+
+def test_qdrant_deletes_document_generation_by_payload_filter():
+    async def run():
+        async with memory_client() as client:
+            store = QdrantVectorStore(
+                client,
+                "delete_by_filter",
+                3,
+                embedding_model="filter-model",
+                embedding_version="filter-model:v1",
+            )
+            await store.ensure_collection()
+            await store.upsert(
+                [
+                    VectorDocument(
+                        f"doc:g{generation}:chunk",
+                        f"generation {generation}",
+                        Embedding([1, 0, 0], "filter-model", "filter-model:v1"),
+                        {"document_id": "doc", "generation": generation},
+                    )
+                    for generation in (1, 2)
+                ]
+            )
+
+            await store.delete_by_filter({"document_id": "doc", "generation": 1})
+            remaining = await store.search(
+                [1, 0, 0],
+                limit=10,
+                filters={"document_id": "doc"},
+            )
+            assert len(remaining) == 1
+            assert remaining[0].metadata["generation"] == 2
+
+    asyncio.run(run())

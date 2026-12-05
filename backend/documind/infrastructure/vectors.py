@@ -157,3 +157,24 @@ class QdrantVectorStore(VectorStore):
             )
         except Exception:
             raise VectorStoreError("vector_store_delete_failed") from None
+
+    async def delete_by_filter(self, filters: Mapping[str, Any]) -> None:
+        if not filters:
+            raise VectorStoreError("empty_delete_filter")
+        try:
+            if not await self.client.collection_exists(self.collection):
+                return
+            await self.client.delete(
+                collection_name=self.collection,
+                points_selector=models.FilterSelector(
+                    filter=models.Filter(
+                        must=[
+                            models.FieldCondition(key=key, match=models.MatchValue(value=value))
+                            for key, value in filters.items()
+                        ]
+                    )
+                ),
+                wait=True,
+            )
+        except Exception:
+            raise VectorStoreError("vector_store_delete_failed") from None

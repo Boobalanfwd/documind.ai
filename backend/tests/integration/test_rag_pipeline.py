@@ -255,6 +255,23 @@ def test_rag_rejects_invalid_citations_and_respects_model_abstention():
     asyncio.run(run())
 
 
+def test_citations_resolve_non_pdf_source_locations():
+    result = SearchResult(
+        "point-id",
+        "Annual travel limit: 30 days.",
+        0.9,
+        {
+            "chunk_id": "sheet-chunk",
+            "document_id": "doc",
+            "sheet": "Policy",
+            "row": 12,
+        },
+    )
+    citation = RAGEngine._resolve_citation(result, "doc")
+    assert citation.page_number is None
+    assert citation.location == {"sheet": "Policy", "row": 12}
+
+
 @asynccontextmanager
 async def client_context():
     client = AsyncQdrantClient(location=":memory:")

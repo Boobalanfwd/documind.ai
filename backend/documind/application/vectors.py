@@ -44,3 +44,6 @@ class VectorStore(ABC):
 
     @abstractmethod
     async def delete(self, ids: Sequence[str]) -> None: ...
+
+    @abstractmethod
+    async def delete_by_filter(self, filters: Mapping[str, Any]) -> None: ...

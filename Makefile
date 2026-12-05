@@ -1,4 +1,4 @@
-.PHONY: env setup infra down api web build check test live browser vector-demo rag-demo
+.PHONY: env setup infra down api worker scheduler web build check test live browser vector-demo rag-demo
 
 env:
 	python3 scripts/local_env.py
@@ -15,6 +15,12 @@ down:
 
 api:
 	cd backend && uv run --locked uvicorn documind.main:create_app --factory --host 127.0.0.1 --no-access-log
+
+worker:
+	cd backend && uv run --locked celery -A documind.infrastructure.celery_app:celery_app worker --loglevel=INFO --queues=document-ingestion
+
+scheduler:
+	cd backend && uv run --locked celery -A documind.infrastructure.celery_app:celery_app beat --loglevel=INFO
 
 web:
 	cd frontend && npm run dev

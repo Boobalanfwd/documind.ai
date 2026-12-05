@@ -8,6 +8,8 @@ Suppose an employee asks “How long do I have to submit expenses?” A policy P
 
 ## Runtime and dependency boundaries
 
+Phase 5 implements the document-ingestion boundary in [the ingestion guide](docs/architecture/document-ingestion.md): FastAPI validates and stores uploads, PostgreSQL owns lifecycle state and a transactional outbox, Celery/Redis carries background work, Docling is an optional structure/OCR adapter, and Qdrant receives generation-tagged chunks through the existing vector-store abstraction. The current authentication is one server-configured API key/owner and is intended for local single-owner use pending the identity phase.
+
 The Next.js client calls a versioned FastAPI API behind Nginx. The API and Celery workers run separate processes built from one Python application. A composition root constructs concrete repositories and model clients at startup and injects them into use cases. HTTP handlers validate inputs, call a use case and serialize its result. Workers call the same application layer. Business rules can be tested with small in-memory substitutes. Introduce a protocol when a use case actually needs an external capability.
 
 | Responsibility | Planned dependencies and purpose |

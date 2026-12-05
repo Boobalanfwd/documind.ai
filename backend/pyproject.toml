@@ -15,11 +15,18 @@ dependencies = [
     "qdrant-client>=1.20.0",
     "pypdf>=7.2.0",
     "tiktoken>=0.14.0",
+    "boto3>=1.44.18",
+    "celery[redis]>=5.7.0",
+    "python-multipart>=0.0.20",
+    "openpyxl>=3.1.5",
 ]
 
 [project.optional-dependencies]
 local-embeddings = [
     "model2vec>=0.12.0",
+]
+document-parsers = [
+    "docling>=2.156.0",
 ]
 
 [dependency-groups]

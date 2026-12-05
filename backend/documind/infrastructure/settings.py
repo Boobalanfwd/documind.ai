@@ -76,3 +76,29 @@ class RAGSettings(BaseSettings):
         if self.rag_chunk_overlap_tokens >= self.rag_chunk_size_tokens:
             raise ValueError("chunk overlap must be smaller than chunk size")
         return self
+
+
+class DocumentSettings(BaseSettings):
+    """Bounds and credentials for document ingestion; identity is bound by server config."""
+
+    model_config = Settings.model_config.copy()
+    minio_root_user: str = "documind-local"
+    minio_root_password: SecretStr = Field(default=SecretStr("local-only-change-me"), min_length=1)
+    object_endpoint: str = "http://127.0.0.1:19000"
+    object_region: str = "us-east-1"
+    document_bucket: str = "documind-documents"
+    document_api_key: SecretStr = Field(default=SecretStr("local-only-change-me"), min_length=1)
+    document_owner_id: str = "local-user"
+    app_env: Literal["development", "test", "production"] = "development"
+    document_max_upload_bytes: int = Field(default=50 * 1024 * 1024, ge=1)
+    document_max_pdf_pages: int = Field(default=1000, ge=1)
+    document_chunk_size_tokens: int = Field(default=512, ge=1, le=4096)
+    document_chunk_overlap_tokens: int = Field(default=64, ge=0, le=1024)
+    celery_broker_url: str = "redis://127.0.0.1:16379/1"
+    celery_result_backend: str = "redis://127.0.0.1:16379/2"
+
+    @model_validator(mode="after")
+    def validate_document_overlap(self) -> "DocumentSettings":
+        if self.document_chunk_overlap_tokens >= self.document_chunk_size_tokens:
+            raise ValueError("chunk overlap must be smaller than chunk size")
+        return self
