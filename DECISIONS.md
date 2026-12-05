@@ -25,3 +25,11 @@ An embedding encodes text into coordinates learned by a model. Nearby vectors ca
 ## Phase 1 implementation record
 
 The [foundation ADR](docs/adr/0001-foundation.md) records the current boundaries, dependency management, development topology, operational tradeoffs and interview exercises.
+
+## Phase 2 · One event contract for both SDKs
+
+The approved generation slice uses the official openai and ollama packages for authentication, framing and typed response decoding. Application code consumes text fragments and one terminal completion. Collecting that stream serves text and schema-constrained requests without duplicating three separate implementations per provider. The cost is that even a short answer traverses the streaming parser. OpenAI Chat Completions provides role-based messages, streamed usage and strict JSON schemas in one API. A future Responses API adapter can implement the same interface.
+
+One application-level loop owns a total deadline and a small retry budget. SDK retries are disabled for OpenAI. Transient failures may retry before any text has been released; a subsequent failure terminates that turn. This avoids replay in the UI but cannot guarantee exactly-once provider billing. Structured responses undergo local Pydantic validation. Usage records omit prompts, completions and credentials. Keeping them in logs provides development visibility; billing reconciliation will need durable accounting.
+
+The route is opt-in and mounted only in development. Per-request SDK clients simplify cleanup and keep Phase 1 health checks independent of provider credentials. A high-throughput service would benefit from lifespan-managed connection pools. CLI history stays in process. The approved scope introduces no persistent chat data or retrieval. See the [mentor guide](docs/architecture/llm-fundamentals.md).

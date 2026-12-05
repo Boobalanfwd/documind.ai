@@ -2,7 +2,17 @@
 name = "documind-api"
 version = "0.1.0"
 requires-python = ">=3.13,<3.14"
-dependencies = ["fastapi", "uvicorn", "pydantic>=2", "pydantic-settings", "psycopg[binary]>=3", "redis", "httpx"]
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "pydantic>=2",
+    "pydantic-settings",
+    "psycopg[binary]>=3",
+    "redis",
+    "httpx",
+    "openai>=3.65.0",
+    "ollama>=0.6.5",
+]
 
 [dependency-groups]
 dev = ["pytest", "ruff", "mypy"]

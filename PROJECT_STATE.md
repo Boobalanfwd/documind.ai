@@ -2,7 +2,7 @@
 
 ## Current scope
 
-Phase 0 established the design baseline. Phase 1 adds the first executable vertical slice: a browser displays the status of four real infrastructure services through a versioned Python API. The expanded Phase 1 scope was approved on 5 December 2026. All document ingestion, tenant data access, retrieval and generation remain future milestones.
+Phase 0 established the design baseline. Phase 1 adds the first executable vertical slice: a browser displays the status of four real infrastructure services through a versioned Python API. Phase 2 adds model generation through official SDKs. Document ingestion, tenant data access and retrieval remain future milestones.
 
 ## Implementation inventory
 
@@ -23,7 +23,7 @@ Local secrets are generated separately per checkout with owner-only file permiss
 
 Use the [setup and verification commands](README.md) from a clean checkout. The first source build is slower than subsequent cached runs. MinIO community upstream is archived and this local container will need a maintenance decision before production use. Its readiness probe checks service availability; authenticated S3 operations will be tested when object storage enters application workflows. [MinIO source and distribution guidance](https://github.com/minio/minio)
 
-Suggested commit: `feat: establish DocuMind AI monorepo and verify infrastructure readiness`. Phase 2 requires explicit approval.
+Suggested commit: `feat: establish DocuMind AI monorepo and verify infrastructure readiness`. The subsequently approved Phase 2 is recorded below.
 
 ## Phase 1 acceptance · passed locally on 5 December 2026
 
@@ -38,3 +38,20 @@ Suggested commit: `feat: establish DocuMind AI monorepo and verify infrastructur
 | Credentials | Git ignored .env and generated directories. A local comparison found none of the generated secrets in the versionable files. No Git commit or push was made. |
 
 Hosted GitHub Actions execution remains unverified. FastAPI emitted an upstream OpenTelemetry deprecation warning during Pytest. It did not affect the results. The frontend uses Webpack because Turbopack's CSS worker socket failed on the verification machine.
+
+## Phase 2 acceptance · provider integration
+
+| Criterion | Evidence |
+|---|---|
+| Configuration switches providers | Tested the async client factory with both LLM_PROVIDER values. OpenAI and Ollama model names and generation settings are configurable independently of the health stack. |
+| Basic chatbot and streaming | CLI tests cover fragments, multiple turns, assistant history, reset and clean exit. A mid-stream failure closes the iterator and incurs no replay. |
+| Validated JSON | Both SDKs receive the generated schema. Pydantic rejects an incorrectly typed field. Truncation and refusal tests verify safe failures. |
+| Usage accounting | Tests cover present and missing counts and the sanitized usage event for a refused request. |
+| Timeout, retry and API behavior | Tests exercise the total deadline, transient retries, authentication rejection, retry exhaustion and the development route's status/error envelope. Production and disabled configurations omit the route. |
+| Regression results | 23 offline backend tests and one live Phase 1 infrastructure test passed locally. Ruff lint and formatting, strict mypy and the lockfile check passed. |
+
+Files added include the [provider contract and application service](backend/documind/application/llm.py), [official SDK adapters and factory](backend/documind/infrastructure/llm.py), [chatbot](backend/documind/cli.py), [development route](backend/documind/presentation/generation.py), [SDK contract tests](backend/tests/integration/test_llm_sdks.py), [entry-point tests](backend/tests/integration/test_llm_entrypoints.py) and [learning guide](docs/architecture/llm-fundamentals.md). Configuration, exception handling, the application factory, dependency manifest and lock, Makefile, environment example, README and the four project documents were updated.
+
+The locked SDKs are openai 3.65.0 and ollama 0.6.5. Development testing used simulated provider HTTP responses with the real SDK parsers. No paid inference request was made. The Ollama executable was absent on this host, so local model inference remains unverified. Server behavior, model access, sampling options and schema support depend on the configured model. The development API returns buffered text or JSON; the CLI exposes incremental streaming. Usage logs are per-call counters and do not constitute a billing ledger. The existing upstream OpenTelemetry deprecation warning persists. Hosted CI was not run.
+
+Suggested commit: `feat: add async LLM providers and development chatbot`. The roadmap now places identity and persistence in Phase 3, pending separate approval.

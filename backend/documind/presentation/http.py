@@ -11,10 +11,21 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 from starlette.middleware.base import RequestResponseEndpoint
 
+from documind.application.llm import GenerationError
+
 logger = logging.getLogger("documind.http")
 
 
+def configure_usage_logging() -> None:
+    usage_logger = logging.getLogger("documind.usage")
+    if not usage_logger.handlers:
+        usage_logger.addHandler(logging.StreamHandler())
+    usage_logger.setLevel(logging.INFO)
+    usage_logger.propagate = False
+
+
 def install_http(app: FastAPI) -> None:
+    configure_usage_logging()
     if not logger.handlers:
         logger.addHandler(logging.StreamHandler())
     logger.setLevel(logging.INFO)
@@ -25,6 +36,16 @@ def install_http(app: FastAPI) -> None:
             {"error": {"code": code, "request_id": request.state.request_id}},
             status_code=status,
         )
+
+    @app.exception_handler(GenerationError)
+    async def generation_error(request: Request, exc: GenerationError) -> Response:
+        status = {
+            "provider_key_missing": 503,
+            "provider_unavailable": 503,
+            "provider_rate_limited": 429,
+            "provider_timeout": 504,
+        }.get(exc.code, 502)
+        return error(request, status, exc.code)
 
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException) -> Response:

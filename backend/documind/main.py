@@ -1,10 +1,13 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from functools import partial
 
 from fastapi import FastAPI
 
+from documind.infrastructure.llm import open_generator
 from documind.infrastructure.probes import open_probes
-from documind.infrastructure.settings import Settings
+from documind.infrastructure.settings import LLMSettings, Settings
+from documind.presentation.generation import router as generation_router
 from documind.presentation.health import router
 from documind.presentation.http import install_http
 
@@ -21,4 +24,8 @@ def create_app() -> FastAPI:
     app = FastAPI(title="DocuMind AI", version="0.1.0", lifespan=lifespan)
     install_http(app)
     app.include_router(router)
+    config = LLMSettings()
+    if config.app_env == "development" and config.dev_generation_enabled:
+        app.state.open_generator = partial(open_generator, config)
+        app.include_router(generation_router)
     return app

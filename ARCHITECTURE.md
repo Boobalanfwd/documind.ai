@@ -74,3 +74,18 @@ flowchart LR
 ```
 
 This diagram maps planned process boundaries. The dispatcher, worker, extraction and model paths enter with their respective roadmap phases. The API and worker will import the same application modules. Storage adapters will implement operations required by use cases; repository interfaces belong alongside the use cases that consume them.
+
+## Phase 2 generation path
+
+The CLI and development API inject an application Generator with a concrete LLMProvider. The CLI owns a client for a chat session; the API opens one for each development request and closes it on exit. The application owns retries, deadlines, completion checks, schema validation and token-usage events. Adapters own wire formats and SDK errors. Read the [request-response walkthrough](docs/architecture/llm-fundamentals.md) for the inference steps between request serialization and the returned tokens.
+
+```mermaid
+flowchart LR
+    CLI[CLI with in-memory history] --> G[Generator]
+    API[Opt-in development route] --> G
+    G --> P[LLMProvider interface]
+    P --> OA[OpenAI async SDK]
+    P --> OL[Ollama async SDK]
+    OA --> Remote[Hosted inference]
+    OL --> Local[Local inference]
+```

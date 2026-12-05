@@ -34,3 +34,7 @@ live:
 
 browser:
 	cd frontend && npm test
+
+.PHONY: chat
+chat:
+	cd backend && uv run --locked python -m documind.cli $(CHAT_ARGS)
