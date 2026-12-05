@@ -128,3 +128,18 @@ flowchart LR
     Generator --> Resolve[Validate chunk IDs and resolve page metadata]
     Resolve --> Answer[Answer or abstention with citations]
 ```
+
+## Phase 7 claim validation path
+
+Phase 7 keeps generation buffered until claim and citation checks complete. Every claim cites retrieved chunk IDs; the verifier sees the same untrusted evidence and reports support or direct conflicts. Invalid IDs never reach the response. A failed claim may trigger one bounded regeneration, and unresolved output is withheld. The configured extractive mode returns quoted retrieved passages without asking an LLM to synthesize an answer. See the [grounded answer reliability guide](docs/architecture/grounded-answer-reliability.md) for limits and adversarial tests.
+
+```mermaid
+flowchart LR
+    Context[Authorized retrieved context] --> Generator[Structured claim generation]
+    Generator --> IDs[Validate claim chunk IDs]
+    IDs --> Verifier[Claim support and conflict check]
+    Verifier -->|Unsupported| Retry[One bounded regeneration]
+    Retry --> Generator
+    Verifier -->|Supported| Resolve[Resolve citations from backend records]
+    Resolve --> Status[Answer, partial, conflict or abstention status]
+```

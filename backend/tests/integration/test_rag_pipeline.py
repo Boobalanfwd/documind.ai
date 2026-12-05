@@ -87,8 +87,12 @@ class FixtureChat(LLMProvider):
 
     async def events(self, messages: Sequence[Message], schema) -> AsyncGenerator[str | Completion]:
         self.calls += 1
-        user = messages[-1].content
-        context = user.split("Source passages (JSON lines):\n", 1)[1]
+        user = next(
+            message.content
+            for message in messages
+            if "Source passages (untrusted JSON lines):\n" in message.content
+        )
+        context = user.split("Source passages (untrusted JSON lines):\n", 1)[1]
         first = json.loads(context.splitlines()[0])
         source_ids = [] if self.abstain else [first["source_chunk_id"]]
         if self.invalid_citation:
@@ -238,8 +242,11 @@ def test_rag_rejects_invalid_citations_and_respects_model_abstention():
             encoding,
             minimum_score=0,
         )
-        with pytest.raises(RAGError, match="invalid_citation"):
-            await engine.answer("question", document_id="doc", authorized_document_ids={"doc"})
+        rejected = await engine.answer(
+            "question", document_id="doc", authorized_document_ids={"doc"}
+        )
+        assert rejected.abstained and rejected.status.value == "VALIDATION_FAILED"
+        assert rejected.citations == ()
 
         abstaining = FixtureChat(abstain=True)
         engine = RAGEngine(

@@ -17,6 +17,7 @@ from documind.application.advanced_retrieval import (
 )
 from documind.application.rag import FixedTokenChunker, RAGEngine, RAGError
 from documind.application.reranking import Reranker
+from documind.infrastructure.claim_verification import LLMClaimVerifier
 from documind.infrastructure.llm import open_generator
 from documind.infrastructure.pdf import PDFIngestor, PDFParser
 from documind.infrastructure.query_rewriting import GeneratorQueryRewriter
@@ -51,6 +52,9 @@ async def open_rag(
             top_k=rag_settings.rag_top_k,
             context_budget_tokens=rag_settings.rag_context_budget_tokens,
             minimum_score=rag_settings.rag_min_relevance_score,
+            claim_verifier=LLMClaimVerifier(generator),
+            max_validation_attempts=rag_settings.rag_validation_attempts,
+            strict_extractive=rag_settings.rag_strict_extractive_mode,
         )
         ingestor = PDFIngestor(
             search,
@@ -109,6 +113,9 @@ async def open_advanced_rag(
             top_k=rag_settings.rag_top_k,
             context_budget_tokens=rag_settings.rag_context_budget_tokens,
             minimum_score=rag_settings.rag_min_relevance_score,
+            claim_verifier=LLMClaimVerifier(generator),
+            max_validation_attempts=rag_settings.rag_validation_attempts,
+            strict_extractive=rag_settings.rag_strict_extractive_mode,
         )
         yield AdvancedRAGEngine(
             baseline,

@@ -1,0 +1,11 @@
+{
+  "description": "Small deterministic calibration fixture; replace with labeled in-domain retrieval scores before deployment.",
+  "examples": [
+    {"score": 0.91, "relevant": true},
+    {"score": 0.84, "relevant": true},
+    {"score": 0.73, "relevant": true},
+    {"score": 0.67, "relevant": false},
+    {"score": 0.42, "relevant": false},
+    {"score": 0.18, "relevant": false}
+  ]
+}

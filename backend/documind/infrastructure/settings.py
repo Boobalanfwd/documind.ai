@@ -82,6 +82,8 @@ class RAGSettings(BaseSettings):
     rag_context_compression_enabled: bool = False
     rag_reranker_enabled: bool = False
     rag_reranker_model: str = Field(default="BAAI/bge-reranker-v2-m3", min_length=1)
+    rag_validation_attempts: int = Field(default=2, ge=1, le=2)
+    rag_strict_extractive_mode: bool = False
     rag_max_pdf_bytes: int = Field(default=50 * 1024 * 1024, ge=1)
     rag_max_pdf_pages: int = Field(default=1000, ge=1)
 

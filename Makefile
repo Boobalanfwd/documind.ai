@@ -1,4 +1,4 @@
-.PHONY: env setup infra down api worker scheduler web build check test live browser vector-demo rag-demo retrieval-benchmark
+.PHONY: env setup infra down api worker scheduler web build check test live browser vector-demo rag-demo retrieval-benchmark calibrate-retrieval
 
 env:
 	python3 scripts/local_env.py
@@ -53,3 +53,6 @@ rag-demo:
 
 retrieval-benchmark:
 	cd backend && uv run --locked python -m documind.retrieval_benchmark $(BENCHMARK_ARGS)
+
+calibrate-retrieval:
+	cd backend && uv run --locked python -m documind.retrieval_calibration $(CALIBRATION_ARGS)

@@ -59,17 +59,27 @@ async def answer_question(
             response = await engine.answer(request.question, scope=scope, history=history)
     except RAGError as exc:
         raise HTTPException(status_code=422, detail=exc.code) from None
+    citations = {
+        citation.chunk_id: {
+            "chunk_id": citation.chunk_id,
+            "document_id": citation.document_id,
+            "filename": str(by_id[UUID(citation.document_id)]["filename"]),
+            "page_number": citation.page_number,
+            "location": citation.location,
+            "text": citation.text,
+        }
+        for citation in response.citations
+    }
     return {
         "answer": response.answer,
+        "status": response.status.value,
         "abstained": response.abstained,
-        "citations": [
+        "claims": [
             {
-                "chunk_id": citation.chunk_id,
-                "document_id": citation.document_id,
-                "page_number": citation.page_number,
-                "location": citation.location,
-                "text": citation.text,
+                "text": claim.text,
+                "citations": [citations[chunk_id] for chunk_id in claim.source_chunk_ids],
             }
-            for citation in response.citations
+            for claim in response.claims
         ],
+        "citations": list(citations.values()),
     }
