@@ -18,6 +18,7 @@ from documind.presentation.documents import router as documents_router
 from documind.presentation.generation import router as generation_router
 from documind.presentation.health import router
 from documind.presentation.http import install_http
+from documind.presentation.usage import router as usage_router
 from documind.presentation.workspaces import router as workspaces_router
 
 
@@ -59,6 +60,7 @@ def create_app() -> FastAPI:
     app.include_router(workspaces_router)
     app.include_router(conversations_router)
     app.include_router(feedback_router)
+    app.include_router(usage_router)
     config = LLMSettings()
     if config.app_env == "development" and config.dev_generation_enabled:
         app.state.open_generator = partial(open_generator, config)

@@ -13,6 +13,7 @@ from documind.application.grounding import (
     ClaimVerifier,
 )
 from documind.application.llm import Generator, Message
+from documind.application.observability import measure_stage
 from documind.application.retrieval import SemanticSearch
 from documind.application.vectors import SearchResult
 
@@ -250,7 +251,8 @@ class RAGEngine:
                         f"{previous_feedback}",
                     )
                 )
-            output = (await self.generator.structured(messages, GroundedOutput)).value
+            with measure_stage("generation", {"attempt": attempt + 1}):
+                output = (await self.generator.structured(messages, GroundedOutput)).value
             if output.abstained:
                 status = (
                     AnswerStatus.VALIDATION_FAILED
@@ -279,7 +281,8 @@ class RAGEngine:
             ]
             if self.claim_verifier:
                 try:
-                    checks = await self.claim_verifier.verify(claim_inputs, included)
+                    with measure_stage("claim_validation", {"claims": len(claim_inputs)}):
+                        checks = await self.claim_verifier.verify(claim_inputs, included)
                 except Exception:
                     return self._validation_failed()
                 if len(checks) != len(claims):

@@ -9,6 +9,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from documind.application.observability import record_usage
+
 logger = logging.getLogger("documind.usage")
 
 
@@ -77,12 +79,43 @@ class Generator:
                         if event is None:
                             raise GenerationError("incomplete_response")
                         if isinstance(event, Completion):
+                            reported_input_tokens = event.usage.input_tokens
+                            reported_output_tokens = event.usage.output_tokens
+                            input_tokens = reported_input_tokens or 0
+                            output_tokens = reported_output_tokens or 0
+                            input_rate = getattr(
+                                self.provider, "input_cost_per_million_tokens", None
+                            )
+                            output_rate = getattr(
+                                self.provider, "output_cost_per_million_tokens", None
+                            )
+                            estimated_cost = (
+                                input_tokens * float(input_rate) / 1_000_000
+                                + output_tokens * float(output_rate) / 1_000_000
+                                if (
+                                    reported_input_tokens is not None
+                                    and reported_output_tokens is not None
+                                    and input_rate is not None
+                                    and output_rate is not None
+                                )
+                                else None
+                            )
+                            record_usage(
+                                input_tokens=input_tokens,
+                                output_tokens=output_tokens,
+                                estimated_cost_usd=estimated_cost,
+                            )
                             logger.info(
                                 json.dumps(
                                     {
                                         "event": "llm_usage",
                                         "provider": self.provider.name,
                                         "model": self.provider.model,
+                                        "estimated_cost_usd": (
+                                            round(estimated_cost, 9)
+                                            if estimated_cost is not None
+                                            else None
+                                        ),
                                         **event.usage.model_dump(),
                                     }
                                 )

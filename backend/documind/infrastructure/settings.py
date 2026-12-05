@@ -38,6 +38,8 @@ class LLMSettings(BaseSettings):
     llm_temperature: float | None = Field(default=None, ge=0, le=2)
     llm_timeout_seconds: float = Field(default=60, gt=0, le=300)
     llm_retries: int = Field(default=1, ge=0, le=3)
+    llm_input_cost_per_million_tokens: float | None = Field(default=None, ge=0)
+    llm_output_cost_per_million_tokens: float | None = Field(default=None, ge=0)
 
 
 class EmbeddingSettings(BaseSettings):
@@ -54,6 +56,7 @@ class EmbeddingSettings(BaseSettings):
     qdrant_api_key: SecretStr | None = None
     vector_collection: str = Field(default="documind_demo", min_length=1)
     embedding_timeout_seconds: float = Field(default=60, gt=0, le=300)
+    embedding_cost_per_million_tokens: float | None = Field(default=None, ge=0)
 
 
 class RAGSettings(BaseSettings):
@@ -64,6 +67,7 @@ class RAGSettings(BaseSettings):
     rag_chunk_overlap_tokens: int = Field(default=64, ge=0, le=1024)
     rag_top_k: int = Field(default=5, ge=1, le=50)
     rag_context_budget_tokens: int = Field(default=3000, ge=1, le=32000)
+    rag_history_token_budget: int = Field(default=1200, ge=1, le=8000)
     rag_min_relevance_score: float = Field(default=0.15, ge=-1, le=1)
     rag_chunk_tokenizer_model: str = Field(default="text-embedding-3-small", min_length=1)
     rag_context_tokenizer_model: str = Field(default="gpt-4.1-mini", min_length=1)

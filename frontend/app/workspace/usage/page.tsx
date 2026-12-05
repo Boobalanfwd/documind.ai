@@ -4,21 +4,29 @@ import { Activity, Bot, FileText, ShieldCheck, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { useAuth } from "@/features/auth/auth-provider";
-import { api, type Conversation, type DocumentRecord } from "@/lib/api";
+import {
+  api,
+  type Conversation,
+  type DocumentRecord,
+  type UsageSummary,
+} from "@/lib/api";
 
 export default function UsagePage() {
   const { activeWorkspace } = useAuth();
   const [docs, setDocs] = useState<DocumentRecord[]>([]);
   const [chats, setChats] = useState<Conversation[]>([]);
+  const [usage, setUsage] = useState<UsageSummary | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     void Promise.all([
       api<{ items: DocumentRecord[] }>("/documents?limit=100"),
       api<{ items: Conversation[] }>("/conversations?limit=100"),
+      api<UsageSummary>("/usage"),
     ])
-      .then(([documents, conversations]) => {
+      .then(([documents, conversations, totals]) => {
         setDocs(documents.items);
         setChats(conversations.items);
+        setUsage(totals);
       })
       .catch(() => setFailed(true));
   }, [activeWorkspace?.id]);
@@ -116,8 +124,25 @@ export default function UsagePage() {
             is incomplete or conflicts, DocuMind tells you instead of filling in the gaps.
           </p>
           <div className="usage-note-footer">
-            Usage analytics are workspace-scoped. Exact model token and billing totals are
-            not available in this view yet.
+            {usage ? (
+              <>
+                <strong>RAG usage</strong>
+                <br />
+                {usage.request_count} requests · {usage.input_tokens.toLocaleString()}{" "}
+                input · {usage.output_tokens.toLocaleString()} output ·{" "}
+                {usage.embedding_tokens.toLocaleString()} embedding tokens
+                <br />
+                Latency p50/p95/p99: {usage.p50_latency_ms ?? "—"}/
+                {usage.p95_latency_ms ?? "—"}/{usage.p99_latency_ms ?? "—"} ms
+                <br />
+                Estimated cost:{" "}
+                {usage.estimated_cost_usd == null
+                  ? "not configured"
+                  : `$${usage.estimated_cost_usd.toFixed(6)}`}
+              </>
+            ) : (
+              "Workspace-scoped usage totals are unavailable."
+            )}
           </div>
         </Card>
       </div>

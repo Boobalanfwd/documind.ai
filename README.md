@@ -29,16 +29,16 @@ Default infrastructure ports are 15432 (PostgreSQL), 16333 (Qdrant), 16379 (Redi
 
 ## Verification
 
-| Command | Prerequisite | What it exercises |
-|---|---|---|
-| `make check` | Setup | Ruff lint/format, strict mypy, ESLint, Prettier and TypeScript |
-| `make test` | Setup | Backend unit and offline integration tests |
-| `make live` | Infrastructure ready | Real app lifespan and connectivity to all four services through the HTTP route |
-| `make build` | Setup | Next.js production build |
-| `cd frontend && npm run test:components` | Setup | Shared answer-status and document-status component labels |
-| `cd frontend && npx playwright install chromium` | Setup | Installs the browser used by end-to-end tests |
-| `make browser` | Setup and Playwright Chromium | Component tests plus browser tests for auth protection, upload/index progress, chat, answer/citations, feedback and mobile layout using mocked API responses |
-| `make build` | Setup | Optimized Next.js production build |
+| Command                                          | Prerequisite                  | What it exercises                                                                                                                                            |
+| ------------------------------------------------ | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `make check`                                     | Setup                         | Ruff lint/format, strict mypy, ESLint, Prettier and TypeScript                                                                                               |
+| `make test`                                      | Setup                         | Backend unit and offline integration tests                                                                                                                   |
+| `make live`                                      | Infrastructure ready          | Real app lifespan and connectivity to all four services through the HTTP route                                                                               |
+| `make build`                                     | Setup                         | Next.js production build                                                                                                                                     |
+| `cd frontend && npm run test:components`         | Setup                         | Shared answer-status and document-status component labels                                                                                                    |
+| `cd frontend && npx playwright install chromium` | Setup                         | Installs the browser used by end-to-end tests                                                                                                                |
+| `make browser`                                   | Setup and Playwright Chromium | Component tests plus browser tests for auth protection, upload/index progress, chat, answer/citations, feedback and mobile layout using mocked API responses |
+| `make build`                                     | Setup                         | Optimized Next.js production build                                                                                                                           |
 
 On Linux, use `npx playwright install --with-deps chromium` to install required system libraries. To use an already installed Chrome, run `PLAYWRIGHT_CHANNEL=chrome make browser`. CI runs the same gates on Ubuntu. To diagnose a 503, inspect the readiness service map, run `docker compose ps`, then inspect the affected service's logs locally. Do not share interpolated Compose configuration or private environment files.
 
@@ -52,10 +52,10 @@ The tested toolchain uses Python 3.13, uv 0.12.3 and Node 24. The MinIO compilat
 
 From the repository root, run `cd backend && uv sync --locked` and return to the root. The CLI runs independently of Compose. Settings can be supplied as shell environment variables or in the private root .env. Existing checkouts can use the defaults without regenerating their .env.
 
-| Backend | Setup |
-|---|---|
-| OpenAI | Set LLM_PROVIDER=openai and supply OPENAI_API_KEY privately. OPENAI_MODEL defaults to gpt-4.1-mini. Actual hosted generations can incur charges. |
-| Ollama | Install and start Ollama locally, run `ollama pull llama3.2:3b`, then set LLM_PROVIDER=ollama. OLLAMA_MODEL selects the pulled model and OLLAMA_HOST defaults to http://127.0.0.1:11434. |
+| Backend | Setup                                                                                                                                                                                    |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OpenAI  | Set LLM_PROVIDER=openai and supply OPENAI_API_KEY privately. OPENAI_MODEL defaults to gpt-4.1-mini. Actual hosted generations can incur charges.                                         |
+| Ollama  | Install and start Ollama locally, run `ollama pull llama3.2:3b`, then set LLM_PROVIDER=ollama. OLLAMA_MODEL selects the pulled model and OLLAMA_HOST defaults to http://127.0.0.1:11434. |
 
 ```sh
 make chat
@@ -107,6 +107,10 @@ PostgreSQL is managed by Alembic and SQLAlchemy models. The OpenAPI document is 
 
 ## Phase 9 · Production-oriented frontend
 
-The Next.js app now provides landing, login/registration, dashboard, document library, AI chat, usage and settings pages. The document/chat workflow uses the Phase 8 APIs through a server-side proxy with HttpOnly rotating-token cookies, workspace scoping, SSE progress/validated answers, source previews, feedback, and clear supported/partial/conflicting/insufficient answer states. The chat uses a responsive split view; light and dark themes are available. Usage is currently object/job/chat counts, not exact model billing. The [frontend guide](docs/architecture/production-frontend.md) covers session flow, states, limitations and tests.
+The Next.js app provides landing, login/registration, dashboard, document library, AI chat, usage and settings pages. Its same-origin proxy uses HttpOnly rotating-token cookies. Usage is workspace-scoped and includes measured token counts, configured cost estimates, and latency percentiles. The [frontend guide](docs/architecture/production-frontend.md) covers session flow, states, limitations and tests.
 
-Run `make browser` for the ten isolated component tests and Playwright flows. The Playwright fixtures mock API responses, so they validate the browser path without replacing the Phase 8 live backend integration gate.
+Run `make browser` for the eleven isolated component tests and five Playwright flows. The Playwright fixtures mock API responses, so they validate the browser path without replacing the Phase 8 live backend integration gate.
+
+## Phase 10 · RAG evaluation, observability and optimization
+
+`make phase10-eval` reproduces the checked-in 100-question controlled benchmark and writes a JSON report plus SVG comparison chart. Metrics include Recall@K, MRR@K, relevant top-result accuracy, held-out abstention accuracy, and fixture retrieval p50/p95/p99. The report clearly distinguishes its deterministic hash-vector and token-overlap fixtures from production model results. Request traces and workspace usage aggregates record stage latency and provider token use without recording prompts or document content. Langfuse and Ragas remain optional (`uv sync --locked --extra observability` / `--extra evaluation`). See the [evaluation and observability guide](docs/architecture/rag-evaluation-observability.md) for methodology, measured results, costs, cache isolation, and benchmark limitations.

@@ -1,0 +1,190 @@
+{
+  "dataset": {
+    "path": "evaluation/phase10_questions.jsonl",
+    "question_count": 100,
+    "corpus_item_count": 13,
+    "review_status": "manually_reviewed_controlled_fixture",
+    "category_counts": {
+      "adversarial": 10,
+      "answerable": 12,
+      "conflicting": 10,
+      "multi_document": 10,
+      "numerical": 48,
+      "unanswerable": 10
+    }
+  },
+  "method": {
+    "dense": "2048-dimensional signed feature hashing; no learned model",
+    "structure_aware": "hand-authored complete source clauses; no rechunking experiment",
+    "hybrid": "dense fixture + local BM25 combined by RRF (k=60)",
+    "reranker": "deterministic query-term overlap; not a cross encoder",
+    "evidence_gate": "top-score threshold tuned on even-index calibration items; reported on odd-index holdout; not LLM claim verification",
+    "split": {
+      "calibration": "even dataset indices",
+      "evaluation": "odd dataset indices"
+    },
+    "limits": [5, 10, 20],
+    "chunk_sizes": [128, 512],
+    "chunk_size_sweep": {
+      "128": {
+        "source_passages": 13,
+        "resulting_chunks": 13,
+        "split_passages": 0
+      },
+      "512": {
+        "source_passages": 13,
+        "resulting_chunks": 13,
+        "split_passages": 0
+      }
+    },
+    "chunk_size_note": "Fixture passages are atomic source clauses; chunk sweep uses a term-count proxy and cannot establish token chunk-size sensitivity."
+  },
+  "pipelines": {
+    "dense_fixture": {
+      "answerable_question_count": 80,
+      "recall_at_k": {
+        "5": 0.975,
+        "10": 0.9938,
+        "20": 0.9938
+      },
+      "context_precision_at_k": {
+        "5": 0.24,
+        "10": 0.1237,
+        "20": 0.0619
+      },
+      "mrr_at_k": {
+        "5": 0.889,
+        "10": 0.889,
+        "20": 0.889
+      },
+      "relevant_citation_accuracy_top1": 0.8125,
+      "answerability_accuracy_holdout": 0.84,
+      "calibration_threshold": 0.10660035817880521,
+      "calibration_accuracy": 0.82,
+      "latency_ms": {
+        "count": 100.0,
+        "p50_ms": 4.445,
+        "p95_ms": 6.035,
+        "p99_ms": 7.029
+      },
+      "latency_note": "Local deterministic retrieval-fixture timing only; excludes API, embeddings, LLM generation and database network latency."
+    },
+    "structure_dense_fixture": {
+      "answerable_question_count": 80,
+      "recall_at_k": {
+        "5": 0.975,
+        "10": 0.9938,
+        "20": 0.9938
+      },
+      "context_precision_at_k": {
+        "5": 0.24,
+        "10": 0.1237,
+        "20": 0.0619
+      },
+      "mrr_at_k": {
+        "5": 0.889,
+        "10": 0.889,
+        "20": 0.889
+      },
+      "relevant_citation_accuracy_top1": 0.8125,
+      "answerability_accuracy_holdout": 0.84,
+      "calibration_threshold": 0.10660035817880521,
+      "calibration_accuracy": 0.82,
+      "latency_ms": {
+        "count": 100.0,
+        "p50_ms": 4.445,
+        "p95_ms": 6.035,
+        "p99_ms": 7.029
+      },
+      "latency_note": "Local deterministic retrieval-fixture timing only; excludes API, embeddings, LLM generation and database network latency."
+    },
+    "hybrid_rrf_fixture": {
+      "answerable_question_count": 80,
+      "recall_at_k": {
+        "5": 0.975,
+        "10": 0.9938,
+        "20": 0.9938
+      },
+      "context_precision_at_k": {
+        "5": 0.24,
+        "10": 0.1237,
+        "20": 0.0619
+      },
+      "mrr_at_k": {
+        "5": 0.926,
+        "10": 0.9281,
+        "20": 0.9281
+      },
+      "relevant_citation_accuracy_top1": 0.875,
+      "answerability_accuracy_holdout": 0.84,
+      "calibration_threshold": 0.032266458496966695,
+      "calibration_accuracy": 0.82,
+      "latency_ms": {
+        "count": 100.0,
+        "p50_ms": 0.213,
+        "p95_ms": 0.291,
+        "p99_ms": 0.411
+      },
+      "latency_note": "Local deterministic retrieval-fixture timing only; excludes API, embeddings, LLM generation and database network latency."
+    },
+    "hybrid_reranked_fixture": {
+      "answerable_question_count": 80,
+      "recall_at_k": {
+        "5": 0.975,
+        "10": 0.9938,
+        "20": 0.9938
+      },
+      "context_precision_at_k": {
+        "5": 0.24,
+        "10": 0.1237,
+        "20": 0.0619
+      },
+      "mrr_at_k": {
+        "5": 0.9427,
+        "10": 0.9448,
+        "20": 0.9448
+      },
+      "relevant_citation_accuracy_top1": 0.9125,
+      "answerability_accuracy_holdout": 0.84,
+      "calibration_threshold": 0.031544957775465975,
+      "calibration_accuracy": 0.82,
+      "latency_ms": {
+        "count": 100.0,
+        "p50_ms": 0.279,
+        "p95_ms": 0.401,
+        "p99_ms": 0.532
+      },
+      "latency_note": "Local deterministic retrieval-fixture timing only; excludes API, embeddings, LLM generation and database network latency."
+    },
+    "hybrid_evidence_gate_fixture": {
+      "answerable_question_count": 80,
+      "recall_at_k": {
+        "5": 0.975,
+        "10": 0.9938,
+        "20": 0.9938
+      },
+      "context_precision_at_k": {
+        "5": 0.24,
+        "10": 0.1237,
+        "20": 0.0619
+      },
+      "mrr_at_k": {
+        "5": 0.926,
+        "10": 0.9281,
+        "20": 0.9281
+      },
+      "relevant_citation_accuracy_top1": 0.875,
+      "answerability_accuracy_holdout": 0.84,
+      "calibration_threshold": 0.032266458496966695,
+      "calibration_accuracy": 0.82,
+      "latency_ms": {
+        "count": 100.0,
+        "p50_ms": 0.279,
+        "p95_ms": 0.401,
+        "p99_ms": 0.532
+      },
+      "latency_note": "Local deterministic retrieval-fixture timing only; excludes API, embeddings, LLM generation and database network latency."
+    }
+  },
+  "measurement": "Measured by local deterministic fixture; not production-model results."
+}

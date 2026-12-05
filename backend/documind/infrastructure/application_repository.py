@@ -338,6 +338,7 @@ class ApplicationRepository:
         status: str,
         citations: list[Mapping[str, Any]],
         duration_ms: int,
+        metrics: Mapping[str, Any] | None = None,
     ) -> str:
         message_id = str(uuid4())
         async with await psycopg.AsyncConnection.connect(self.conninfo) as connection:
@@ -373,9 +374,25 @@ class ApplicationRepository:
                 )
                 await connection.execute(
                     """INSERT INTO usage_logs
-                    (id,user_id,workspace_id,conversation_id,operation,duration_ms)
-                    VALUES (%s,%s,%s,%s,'rag.answer',%s)""",
-                    (str(uuid4()), user_id, workspace_id, conversation_id, duration_ms),
+                    (id,user_id,workspace_id,conversation_id,operation,duration_ms,
+                    input_tokens,output_tokens,embedding_tokens,estimated_cost_usd,
+                    retrieval_ms,reranking_ms,generation_ms,validation_ms)
+                    VALUES (%s,%s,%s,%s,'rag.answer',%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                    (
+                        str(uuid4()),
+                        user_id,
+                        workspace_id,
+                        conversation_id,
+                        duration_ms,
+                        (metrics or {}).get("input_tokens"),
+                        (metrics or {}).get("output_tokens"),
+                        (metrics or {}).get("embedding_tokens"),
+                        (metrics or {}).get("estimated_cost_usd"),
+                        (metrics or {}).get("retrieval_ms"),
+                        (metrics or {}).get("reranking_ms"),
+                        (metrics or {}).get("generation_ms"),
+                        (metrics or {}).get("validation_ms"),
+                    ),
                 )
         return message_id
 
@@ -415,6 +432,62 @@ class ApplicationRepository:
                 (str(uuid4()), user_id, rating, comment, user_id, message_id),
             )
             return cursor.rowcount == 1
+
+    async def workspace_usage(self, user_id: str, workspace_id: str) -> dict[str, Any] | None:
+        """Return aggregates only after verifying current workspace membership."""
+        async with await psycopg.AsyncConnection.connect(
+            self.conninfo, row_factory=dict_row
+        ) as connection:
+            row = await (
+                await connection.execute(
+                    """SELECT count(u.id)::integer AS request_count,
+                    coalesce(sum(u.input_tokens),0)::bigint AS input_tokens,
+                    coalesce(sum(u.output_tokens),0)::bigint AS output_tokens,
+                    coalesce(sum(u.embedding_tokens),0)::bigint AS embedding_tokens,
+                    CASE WHEN bool_and(u.estimated_cost_usd IS NOT NULL)
+                    THEN sum(u.estimated_cost_usd) ELSE NULL END AS estimated_cost_usd,
+                    percentile_cont(0.50) WITHIN GROUP (ORDER BY u.duration_ms) AS p50_latency_ms,
+                    percentile_cont(0.95) WITHIN GROUP (ORDER BY u.duration_ms) AS p95_latency_ms,
+                    percentile_cont(0.99) WITHIN GROUP (ORDER BY u.duration_ms) AS p99_latency_ms
+                    FROM usage_logs u WHERE u.workspace_id=%s
+                    HAVING EXISTS (SELECT 1 FROM workspace_members
+                    WHERE user_id=%s AND workspace_id=%s)""",
+                    (workspace_id, user_id, workspace_id),
+                )
+            ).fetchone()
+            if row is None:
+                return None
+            return dict(row)
+
+    async def record_usage(
+        self,
+        user_id: str,
+        workspace_id: str,
+        duration_ms: int,
+        metrics: Mapping[str, Any],
+    ) -> None:
+        async with await psycopg.AsyncConnection.connect(self.conninfo) as connection:
+            await connection.execute(
+                """INSERT INTO usage_logs
+                (id,user_id,workspace_id,operation,duration_ms,input_tokens,output_tokens,
+                embedding_tokens,estimated_cost_usd,retrieval_ms,reranking_ms,generation_ms,
+                validation_ms)
+                VALUES (%s,%s,%s,'rag.answer',%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                (
+                    str(uuid4()),
+                    user_id,
+                    workspace_id,
+                    duration_ms,
+                    metrics.get("input_tokens"),
+                    metrics.get("output_tokens"),
+                    metrics.get("embedding_tokens"),
+                    metrics.get("estimated_cost_usd"),
+                    metrics.get("retrieval_ms"),
+                    metrics.get("reranking_ms"),
+                    metrics.get("generation_ms"),
+                    metrics.get("validation_ms"),
+                ),
+            )
 
     @staticmethod
     async def _audit(

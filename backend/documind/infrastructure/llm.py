@@ -38,6 +38,8 @@ class OpenAIProvider(LLMProvider):
         self.client = client
         self.settings = settings
         self.model = settings.openai_model
+        self.input_cost_per_million_tokens = settings.llm_input_cost_per_million_tokens
+        self.output_cost_per_million_tokens = settings.llm_output_cost_per_million_tokens
 
     async def events(
         self, messages: Sequence[Message], schema: type[BaseModel] | None
@@ -113,6 +115,8 @@ class OllamaProvider(LLMProvider):
         self.client = client
         self.settings = settings
         self.model = settings.ollama_model
+        self.input_cost_per_million_tokens = settings.llm_input_cost_per_million_tokens
+        self.output_cost_per_million_tokens = settings.llm_output_cost_per_million_tokens
 
     async def events(
         self, messages: Sequence[Message], schema: type[BaseModel] | None

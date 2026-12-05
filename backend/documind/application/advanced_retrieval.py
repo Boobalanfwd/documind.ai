@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import json
 import math
 import re
 from abc import ABC, abstractmethod
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from documind.application.observability import BoundedTTLCache, stable_hash
 from documind.application.retrieval import SemanticSearch
 from documind.application.vectors import SearchResult
 
@@ -26,6 +28,7 @@ class RetrievalScope:
 
     workspace_id: str
     authorized_document_ids: frozenset[str]
+    document_versions: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.workspace_id.strip() or not self.authorized_document_ids:
@@ -43,6 +46,48 @@ class RetrievalStrategy(ABC):
     async def retrieve(
         self, query: str, *, scope: RetrievalScope, limit: int
     ) -> list[SearchResult]: ...
+
+
+class CachedRetrievalStrategy(RetrievalStrategy):
+    """Cache authorized results only when version fingerprints are supplied by the backend."""
+
+    def __init__(
+        self,
+        strategy: RetrievalStrategy,
+        *,
+        cache: BoundedTTLCache[list[SearchResult]],
+        namespace: str = "v1",
+    ):
+        self.strategy, self.cache, self.namespace = strategy, cache, namespace
+
+    async def retrieve(
+        self, query: str, *, scope: RetrievalScope, limit: int
+    ) -> list[SearchResult]:
+        if not scope.document_versions or set(scope.document_versions) != set(
+            scope.authorized_document_ids
+        ):
+            return await self.strategy.retrieve(query, scope=scope, limit=limit)
+        identity = {
+            "strategy": f"{type(self.strategy).__module__}.{type(self.strategy).__qualname__}",
+            "namespace": self.namespace,
+            "workspace": scope.workspace_id,
+            "documents": sorted(scope.authorized_document_ids),
+            "versions": sorted(scope.document_versions.items()),
+            "query": stable_hash(query),
+            "limit": limit,
+        }
+        key = stable_hash(json.dumps(identity, sort_keys=True))
+        cached = self.cache.get(key)
+        if cached is not None:
+            return [
+                SearchResult(item.id, item.text, item.score, dict(item.metadata)) for item in cached
+            ]
+        results = await self.strategy.retrieve(query, scope=scope, limit=limit)
+        self.cache.put(
+            key,
+            [SearchResult(item.id, item.text, item.score, dict(item.metadata)) for item in results],
+        )
+        return results
 
 
 class DenseRetrievalStrategy(RetrievalStrategy):

@@ -220,3 +220,54 @@ test("workspace chat adapts to a narrow mobile viewport", async ({ page, context
   );
   expect(hasHorizontalOverflow).toBe(false);
 });
+
+test("usage page shows workspace token and latency aggregates", async ({
+  page,
+  context,
+}) => {
+  await context.addCookies([
+    {
+      name: "dm_access",
+      value: "usage-token",
+      domain: "127.0.0.1",
+      path: "/",
+      httpOnly: true,
+      sameSite: "Lax",
+    },
+  ]);
+  await page.route("**/api/backend/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname.replace(
+      "/api/backend/api/v1",
+      "",
+    );
+    if (path === "/auth/me") {
+      await route.fulfill({
+        json: { id: "user-1", email: "person@example.com", is_active: true },
+      });
+    } else if (path === "/workspaces") {
+      await route.fulfill({ json: [{ id: "workspace-1", name: "Research team" }] });
+    } else if (path === "/usage") {
+      await route.fulfill({
+        json: {
+          request_count: 1,
+          input_tokens: 2000,
+          output_tokens: 500,
+          embedding_tokens: 100,
+          estimated_cost_usd: 0.042,
+          p50_latency_ms: 120,
+          p95_latency_ms: 300,
+          p99_latency_ms: 450,
+        },
+      });
+    } else {
+      await route.fulfill({ json: { items: [] } });
+    }
+  });
+  await page.goto("/workspace/usage");
+  await expect(page.getByRole("heading", { name: "Usage" })).toBeVisible();
+  await expect(
+    page.getByText(/2,000 input · 500 output · 100 embedding tokens/),
+  ).toBeVisible();
+  await expect(page.getByText(/Latency p50\/p95\/p99: 120\/300\/450 ms/)).toBeVisible();
+  await expect(page.getByText("Estimated cost: $0.042000")).toBeVisible();
+});

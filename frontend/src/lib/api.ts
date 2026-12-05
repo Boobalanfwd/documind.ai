@@ -64,6 +64,16 @@ export type Conversation = {
   updated_at: string;
   messages?: MessageRecord[];
 };
+export type UsageSummary = {
+  request_count: number;
+  input_tokens: number;
+  output_tokens: number;
+  embedding_tokens: number;
+  estimated_cost_usd: number | null;
+  p50_latency_ms: number | null;
+  p95_latency_ms: number | null;
+  p99_latency_ms: number | null;
+};
 
 const API_ROOT = "/api/backend/api/v1";
 

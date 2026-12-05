@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictStr
 
 from documind.application.advanced_retrieval import RetrievalScope
 from documind.application.llm import Message
+from documind.application.observability import collect_request_metrics
 from documind.application.rag import RAGError
 from documind.infrastructure.rag import open_advanced_rag
 from documind.infrastructure.runtime import application_repository, repository
@@ -70,11 +71,19 @@ async def answer_in_workspace(
         stored = await application_repository().conversation_messages(conversation_id, limit=6)
         history = [Message(item["role"], item["content"]) for item in stored]
 
-    scope = RetrievalScope(workspace_id, frozenset(str(identifier) for identifier in unique_ids))
+    document_versions = {str(row["id"]): f"{row['generation']}:{row['sha256']}" for row in rows}
+    scope = RetrievalScope(
+        workspace_id,
+        frozenset(str(identifier) for identifier in unique_ids),
+        document_versions=document_versions,
+    )
     started = time.monotonic()
     try:
-        async with open_advanced_rag(RAGSettings(), EmbeddingSettings(), LLMSettings()) as engine:
-            response = await engine.answer(question, scope=scope, history=history)
+        with collect_request_metrics() as request_metrics:
+            async with open_advanced_rag(
+                RAGSettings(), EmbeddingSettings(), LLMSettings()
+            ) as engine:
+                response = await engine.answer(question, scope=scope, history=history)
     except RAGError as exc:
         raise HTTPException(status_code=422, detail=exc.code) from None
 
@@ -92,6 +101,19 @@ async def answer_in_workspace(
         }
 
     message_id: str | None = None
+    duration_ms = int((time.monotonic() - started) * 1000)
+    usage_metrics = {
+        "input_tokens": request_metrics.input_tokens,
+        "output_tokens": request_metrics.output_tokens,
+        "embedding_tokens": request_metrics.embedding_tokens,
+        "estimated_cost_usd": (
+            request_metrics.estimated_cost_usd if request_metrics.cost_estimate_complete else None
+        ),
+        "retrieval_ms": request_metrics.stages_ms.get("retrieval"),
+        "reranking_ms": request_metrics.stages_ms.get("reranking"),
+        "generation_ms": request_metrics.stages_ms.get("generation"),
+        "validation_ms": request_metrics.stages_ms.get("claim_validation"),
+    }
     if conversation_id:
         persisted_citations: list[Mapping[str, Any]] = [
             {
@@ -108,7 +130,12 @@ async def answer_in_workspace(
             answer=response.answer,
             status=response.status.value,
             citations=persisted_citations,
-            duration_ms=int((time.monotonic() - started) * 1000),
+            duration_ms=duration_ms,
+            metrics=usage_metrics,
+        )
+    else:
+        await application_repository().record_usage(
+            user_id, workspace_id, duration_ms, usage_metrics
         )
 
     return {

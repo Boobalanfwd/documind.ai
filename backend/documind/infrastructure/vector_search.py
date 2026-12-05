@@ -6,11 +6,19 @@ from contextlib import asynccontextmanager
 import openai
 from qdrant_client import AsyncQdrantClient
 
-from documind.application.embeddings import EmbeddingError, EmbeddingProvider
+from documind.application.embeddings import (
+    CachedEmbeddingProvider,
+    Embedding,
+    EmbeddingError,
+    EmbeddingProvider,
+)
+from documind.application.observability import BoundedTTLCache
 from documind.application.retrieval import SemanticSearch
 from documind.infrastructure.embeddings import Model2VecEmbeddingProvider, OpenAIEmbeddingProvider
 from documind.infrastructure.settings import EmbeddingSettings
 from documind.infrastructure.vectors import QdrantVectorStore
+
+_EMBEDDING_CACHE: BoundedTTLCache[Embedding] = BoundedTTLCache(capacity=8192, ttl_seconds=3600)
 
 
 @asynccontextmanager
@@ -46,6 +54,7 @@ async def _open_store(
         timeout=int(settings.embedding_timeout_seconds),
     )
     try:
+        provider = CachedEmbeddingProvider(provider, cache=_EMBEDDING_CACHE)
         store = QdrantVectorStore(
             client,
             settings.vector_collection,

@@ -1,6 +1,6 @@
 # DocuMind AI architecture
 
-Design baseline. The project now includes the Phase 8 authenticated backend described below; remaining implementation follows [the roadmap](ROADMAP.md).
+Design baseline. The project now includes the authenticated backend, production frontend and Phase 10 evaluation/observability described below; remaining implementation follows [the roadmap](ROADMAP.md).
 
 ## Follow one question
 
@@ -16,20 +16,22 @@ Phase 8 adds registered users, rotating refresh tokens, workspace membership, sc
 
 Phase 9 adds the responsive [production frontend](docs/architecture/production-frontend.md): the browser uses a same-origin Next.js API proxy with HttpOnly session cookies, workspace selection, document upload/progress, persisted grounded chat, citations, feedback, usage summary and user preferences. Backend membership checks remain authoritative for every protected request.
 
+Phase 10 adds [RAG evaluation and observability](docs/architecture/rag-evaluation-observability.md). Deterministic offline benchmarks report retrieval/citation/abstention metrics and fixture latency; request metrics track token use, stage latency and configured cost without storing source content. Bounded embedding and retrieval caches are isolated by workspace and document version. Ragas and Langfuse integrations are optional.
+
 The Next.js client calls a versioned FastAPI API behind Nginx. The API and Celery workers run separate processes built from one Python application. A composition root constructs concrete repositories and model clients at startup and injects them into use cases. HTTP handlers validate inputs, call a use case and serialize its result. Workers call the same application layer. Business rules can be tested with small in-memory substitutes. Introduce a protocol when a use case actually needs an external capability.
 
-| Responsibility | Planned dependencies and purpose |
-|---|---|
-| Browser | Next.js supplies routing and rendering, TypeScript checks client contracts, Tailwind CSS styles the interface, and shadcn/ui supplies editable interaction components. |
-| HTTP | FastAPI serves versioned routes. Pydantic validates request, response and configuration values. Central handlers map application errors to stable codes and request IDs. |
-| Durable records | PostgreSQL owns memberships, versions, job state and evidence metadata. SQLAlchemy manages queries and transaction boundaries. Alembic versions schema changes. |
-| Originals | A private MinIO or S3 bucket retains original files at immutable version-specific keys. Authorized downloads resolve the key server-side. |
-| Work queue | Redis carries task messages. Celery schedules ingestion outside the request timeout and lets operators scale workers separately. |
-| Extraction | Native text readers handle simple formats first. Docling supplies structured conversion for complex documents and OCR. Fixtures must establish the fidelity of each locator before a format is enabled. |
-| Retrieval | OpenAI embeddings map text to vectors. Qdrant indexes vectors and tenant payload fields. Optional local embeddings require their own compatible index. BGE reranks a bounded candidate set by scoring each question and passage together. |
-| Answers | Native Python orchestrates retrieval, prompt construction and validation. OpenAI supplies generation, with Ollama planned as an optional adapter tested against the same output contract. |
-| Quality | Pytest checks use cases and service integrations. Playwright exercises real browser journeys. Ragas complements labeled retrieval and citation tests. Langfuse records redacted traces, timings and model usage. |
-| Delivery | Docker packages services, Compose starts a reproducible stack, Nginx terminates or forwards edge traffic, and GitHub Actions runs locked builds and tests. |
+| Responsibility  | Planned dependencies and purpose                                                                                                                                                                                                          |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Browser         | Next.js supplies routing and rendering, TypeScript checks client contracts, Tailwind CSS styles the interface, and shadcn/ui supplies editable interaction components.                                                                    |
+| HTTP            | FastAPI serves versioned routes. Pydantic validates request, response and configuration values. Central handlers map application errors to stable codes and request IDs.                                                                  |
+| Durable records | PostgreSQL owns memberships, versions, job state and evidence metadata. SQLAlchemy manages queries and transaction boundaries. Alembic versions schema changes.                                                                           |
+| Originals       | A private MinIO or S3 bucket retains original files at immutable version-specific keys. Authorized downloads resolve the key server-side.                                                                                                 |
+| Work queue      | Redis carries task messages. Celery schedules ingestion outside the request timeout and lets operators scale workers separately.                                                                                                          |
+| Extraction      | Native text readers handle simple formats first. Docling supplies structured conversion for complex documents and OCR. Fixtures must establish the fidelity of each locator before a format is enabled.                                   |
+| Retrieval       | OpenAI embeddings map text to vectors. Qdrant indexes vectors and tenant payload fields. Optional local embeddings require their own compatible index. BGE reranks a bounded candidate set by scoring each question and passage together. |
+| Answers         | Native Python orchestrates retrieval, prompt construction and validation. OpenAI supplies generation, with Ollama planned as an optional adapter tested against the same output contract.                                                 |
+| Quality         | Pytest checks use cases and service integrations. Playwright exercises real browser journeys. Ragas complements labeled retrieval and citation tests. Langfuse records redacted traces, timings and model usage.                          |
+| Delivery        | Docker packages services, Compose starts a reproducible stack, Nginx terminates or forwards edge traffic, and GitHub Actions runs locked builds and tests.                                                                                |
 
 ## Data flow and failure handling
 
@@ -41,13 +43,13 @@ The Next.js client calls a versioned FastAPI API behind Nginx. The API and Celer
 6. Treat document text as untrusted quoted evidence. Give the answer generator no tools or secrets. Require claim-level evidence IDs, resolve each ID within the supplied set, check quotes against canonical spans, and assess semantic support including qualifiers, units and exceptions. A matching quotation alone cannot establish entailment. Withhold unsupported answers. Return conflicting supported claims with their respective citations.
 7. Resolve a clicked citation against the immutable version under a fresh authorization check. Track retrieval and generation latency separately. Bound retries, candidate count, context size and generated tokens. Scope caches by authorization and version to prevent stale or cross-tenant reuse.
 
-| Format | Citation a reader can verify |
-|---|---|
-| PDF or scan | Original page number and quoted span, plus bounding region when reliable |
-| DOCX, TXT, Markdown | Paragraph or heading path and span in versioned extracted text |
-| PPTX | Slide number and text element or excerpt |
-| XLSX | Worksheet name and cell range |
-| CSV | Logical record range and column names, accounting for multiline quoted fields |
+| Format              | Citation a reader can verify                                                  |
+| ------------------- | ----------------------------------------------------------------------------- |
+| PDF or scan         | Original page number and quoted span, plus bounding region when reliable      |
+| DOCX, TXT, Markdown | Paragraph or heading path and span in versioned extracted text                |
+| PPTX                | Slide number and text element or excerpt                                      |
+| XLSX                | Worksheet name and cell range                                                 |
+| CSV                 | Logical record range and column names, accounting for multiline quoted fields |
 
 A chunk may contain several source spans. Each displayed claim must point to the supporting span. If extraction loses its locator or OCR confidence is inadequate, withhold that evidence. Provider processing, retention and tracing settings require review before sending tenant content outside the deployment.
 

@@ -18,6 +18,7 @@ from documind.application.advanced_retrieval import (
     ensure_scope,
 )
 from documind.application.llm import Message
+from documind.application.observability import measure_stage
 from documind.application.rag import RAGEngine, RAGResponse
 from documind.application.reranking import Reranker
 from documind.application.vectors import SearchResult
@@ -69,6 +70,33 @@ class TokenAwareContextSelector:
         return selected
 
 
+class TokenAwareHistorySelector:
+    """Keep the newest complete turns that fit, clipping only a single oversized newest turn."""
+
+    def __init__(self, encoding: tiktoken.Encoding, token_budget: int):
+        if token_budget < 1:
+            raise ValueError("history token budget must be positive")
+        self.encoding, self.token_budget = encoding, token_budget
+
+    def select(self, history: Sequence[Message]) -> list[Message]:
+        selected: list[Message] = []
+        remaining = self.token_budget
+        for message in reversed(history):
+            prefix = f"{message.role}: "
+            prefix_tokens = len(self.encoding.encode(prefix, disallowed_special=()))
+            content_tokens = self.encoding.encode(message.content, disallowed_special=())
+            cost = prefix_tokens + len(content_tokens)
+            if cost <= remaining:
+                selected.append(message)
+                remaining -= cost
+                continue
+            if not selected and remaining > prefix_tokens:
+                clipped = self.encoding.decode(content_tokens[-(remaining - prefix_tokens) :])
+                selected.append(Message(message.role, clipped))
+            break
+        return list(reversed(selected))
+
+
 class SentenceContextCompressor:
     """Experimental extractive compression; original text remains attached for citations."""
 
@@ -100,6 +128,7 @@ class AdvancedRAGConfig:
     context_top_k: int = 5
     query_variants: int = 3
     context_budget_tokens: int = 3000
+    history_token_budget: int = 1200
     rrf_constant: int = 60
     compression_enabled: bool = False
 
@@ -131,6 +160,9 @@ class AdvancedRAGEngine:
         self.selector = TokenAwareContextSelector(
             baseline.context.encoding, config.context_budget_tokens
         )
+        self.history_selector = TokenAwareHistorySelector(
+            baseline.context.encoding, config.history_token_budget
+        )
         self.compressor = SentenceContextCompressor()
 
     async def answer(
@@ -142,6 +174,7 @@ class AdvancedRAGEngine:
     ) -> RAGResponse:
         if not question.strip():
             raise ValueError("invalid_question")
+        history = self.history_selector.select(history)
         if self.query_rewriter and history:
             queries = await self.query_rewriter.rewrite(question, history)
             queries = list(dict.fromkeys(query.strip() for query in queries if query.strip()))
@@ -150,19 +183,28 @@ class AdvancedRAGEngine:
                 queries = [question]
         else:
             queries = [question]
-        candidates = await self.multi_query.retrieve_queries(
-            queries, scope=scope, limit=self.config.candidate_limit
-        )
+        with measure_stage(
+            "retrieval",
+            {"candidate_limit": self.config.candidate_limit, "query_count": len(queries)},
+        ):
+            candidates = await self.multi_query.retrieve_queries(
+                queries, scope=scope, limit=self.config.candidate_limit
+            )
         ensure_scope(candidates, scope)
         rerank_query = queries[0] if history and self.query_rewriter else question
         if self.reranker:
-            candidates = await self.reranker.rerank(
-                rerank_query, candidates, limit=self.config.candidate_limit
-            )
+            with measure_stage(
+                "reranking",
+                {"candidate_count": len(candidates), "reranker": type(self.reranker).__name__},
+            ):
+                candidates = await self.reranker.rerank(
+                    rerank_query, candidates, limit=self.config.candidate_limit
+                )
         candidates = candidates[: self.config.candidate_limit]
         if self.config.compression_enabled:
             candidates = self.compressor.compress(rerank_query, candidates)
-        selected = self.selector.select(candidates, top_k=self.config.context_top_k)
+        with measure_stage("context_selection", {"candidate_count": len(candidates)}):
+            selected = self.selector.select(candidates, top_k=self.config.context_top_k)
         return await self.baseline.answer_from_results(
             question,
             selected,

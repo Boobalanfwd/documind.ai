@@ -1,13 +1,18 @@
 """Official OpenAI and opt-in Model2Vec embedding adapters."""
 
 import asyncio
+import json
+import logging
 from collections.abc import Sequence
 from typing import Any
 
 import openai
 
 from documind.application.embeddings import Embedding, EmbeddingError, EmbeddingProvider
+from documind.application.observability import record_usage
 from documind.infrastructure.settings import EmbeddingSettings
+
+logger = logging.getLogger("documind.usage")
 
 
 class OpenAIEmbeddingProvider(EmbeddingProvider):
@@ -15,6 +20,7 @@ class OpenAIEmbeddingProvider(EmbeddingProvider):
 
     def __init__(self, client: openai.AsyncOpenAI, settings: EmbeddingSettings):
         self.client = client
+        self.settings = settings
         self.model = settings.embedding_model
         self.version = f"{self.model}:v1"
         self.dimensions = settings.embedding_dimensions
@@ -28,6 +34,27 @@ class OpenAIEmbeddingProvider(EmbeddingProvider):
                 input=list(texts),
                 dimensions=self.dimensions,
                 encoding_format="float",
+            )
+            usage_known = response.usage is not None
+            input_tokens = int(response.usage.prompt_tokens) if response.usage else 0
+            estimated_cost = (
+                input_tokens * self.settings.embedding_cost_per_million_tokens / 1_000_000
+                if usage_known and self.settings.embedding_cost_per_million_tokens is not None
+                else None
+            )
+            record_usage(embedding_tokens=input_tokens, estimated_cost_usd=estimated_cost)
+            logger.info(
+                json.dumps(
+                    {
+                        "event": "embedding_usage",
+                        "provider": self.name,
+                        "model": response.model,
+                        "input_tokens": input_tokens,
+                        "estimated_cost_usd": round(estimated_cost, 9)
+                        if estimated_cost is not None
+                        else None,
+                    }
+                )
             )
             if len(response.data) != len(texts):
                 raise EmbeddingError("invalid_provider_response")
