@@ -6,7 +6,7 @@ export default defineConfig({
     channel: process.env.PLAYWRIGHT_CHANNEL || undefined,
   },
   webServer: {
-    command: "npm run start -- --port 3101",
+    command: "npm run dev -- --port 3101",
     url: "http://127.0.0.1:3101",
     timeout: 60000,
   },

@@ -14,6 +14,8 @@ Phase 6 adds an [advanced retrieval layer](docs/architecture/advanced-retrieval.
 
 Phase 8 adds registered users, rotating refresh tokens, workspace membership, scoped document/RAG APIs, persisted conversations and citations. PostgreSQL holds relational records, Redis applies request limits, and an outbox plus idempotent Celery jobs coordinates object storage and Qdrant. Authenticated API requests carry a bearer access token and `X-Workspace-ID`. See [the production backend guide](docs/architecture/production-backend.md) for the ER diagram, migrations, endpoints and recovery flow.
 
+Phase 9 adds the responsive [production frontend](docs/architecture/production-frontend.md): the browser uses a same-origin Next.js API proxy with HttpOnly session cookies, workspace selection, document upload/progress, persisted grounded chat, citations, feedback, usage summary and user preferences. Backend membership checks remain authoritative for every protected request.
+
 The Next.js client calls a versioned FastAPI API behind Nginx. The API and Celery workers run separate processes built from one Python application. A composition root constructs concrete repositories and model clients at startup and injects them into use cases. HTTP handlers validate inputs, call a use case and serialize its result. Workers call the same application layer. Business rules can be tested with small in-memory substitutes. Introduce a protocol when a use case actually needs an external capability.
 
 | Responsibility | Planned dependencies and purpose |

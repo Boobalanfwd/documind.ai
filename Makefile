@@ -39,7 +39,7 @@ live:
 	cd backend && uv run --locked pytest -q -m live
 
 browser:
-	cd frontend && npm test
+	cd frontend && npm run test:components && npm test
 
 .PHONY: chat
 chat:

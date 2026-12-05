@@ -12,7 +12,7 @@ make infra
 make api
 ```
 
-In a second terminal with Node 24 active, run `make web`. Open [the status page](http://127.0.0.1:3000). Select **Refresh status** to request a new reading. API documentation is available at [Swagger UI](http://127.0.0.1:8000/docs).
+In a second terminal with Node 24 active, run `make api`; in a third, run `make web`. Open [the DocuMind workspace](http://127.0.0.1:3000), create an account, upload a supported document, and ask a question in AI workspace. API documentation is available at [Swagger UI](http://127.0.0.1:8000/docs).
 
 ```sh
 curl -i http://127.0.0.1:8000/api/v1/health/live
@@ -23,7 +23,7 @@ The first request should return 200 and `{"status":"alive"}`. The second returns
 
 ## Configuration and lifecycle
 
-`make setup` creates a private, ignored root .env from [.env.example](.env.example) with independent generated credentials. Re-running setup preserves existing values. It installs the backend using uv.lock and the frontend using npm ci. Environment variables override the local backend settings. API and web processes bind to loopback. Set the optional server-side API_BASE_URL when launching Next.js if the API uses a different address.
+`make setup` creates a private, ignored root .env from [.env.example](.env.example) with independent generated credentials, including `AUTH_SECRET_KEY`. Re-running setup preserves existing values. It installs the backend using uv.lock and the frontend using npm ci. Environment variables override the local backend settings. API and web processes bind to loopback. Set the optional server-side `API_BASE_URL` when launching Next.js if the API uses a different address. Browser authentication uses same-origin HttpOnly cookies; the frontend API proxy attaches bearer tokens and the active workspace on the server.
 
 Default infrastructure ports are 15432 (PostgreSQL), 16333 (Qdrant), 16379 (Redis) and 19000 (MinIO). Edit their entries in .env before `make infra` if a port is busy, then restart the API. Keep .env with the associated local volumes. On an existing PostgreSQL volume, rotate the database password before changing its configured value. To stop development, interrupt the application terminals and run `make down`, which preserves named volumes.
 
@@ -32,11 +32,13 @@ Default infrastructure ports are 15432 (PostgreSQL), 16333 (Qdrant), 16379 (Redi
 | Command | Prerequisite | What it exercises |
 |---|---|---|
 | `make check` | Setup | Ruff lint/format, strict mypy, ESLint, Prettier and TypeScript |
-| `make test` | Setup | Settings, dependency failure/timeout, liveness, readiness, correlation and sanitized HTTP errors |
+| `make test` | Setup | Backend unit and offline integration tests |
 | `make live` | Infrastructure ready | Real app lifespan and connectivity to all four services through the HTTP route |
 | `make build` | Setup | Next.js production build |
-| `cd frontend && npx playwright install chromium` | Setup | Installs the browser used by the smoke test |
-| `make browser` | Production build, live API and infrastructure | Starts a separate production frontend on port 3101 and verifies four connected services in the browser |
+| `cd frontend && npm run test:components` | Setup | Shared answer-status and document-status component labels |
+| `cd frontend && npx playwright install chromium` | Setup | Installs the browser used by end-to-end tests |
+| `make browser` | Setup and Playwright Chromium | Component tests plus browser tests for auth protection, upload/index progress, chat, answer/citations, feedback and mobile layout using mocked API responses |
+| `make build` | Setup | Optimized Next.js production build |
 
 On Linux, use `npx playwright install --with-deps chromium` to install required system libraries. To use an already installed Chrome, run `PLAYWRIGHT_CHANNEL=chrome make browser`. CI runs the same gates on Ubuntu. To diagnose a 503, inspect the readiness service map, run `docker compose ps`, then inspect the affected service's logs locally. Do not share interpolated Compose configuration or private environment files.
 
@@ -102,3 +104,9 @@ The answer API requests claim-level citations, checks cited chunks against retri
 Register at `/api/v1/auth/register` or log in at `/api/v1/auth/login`. The response includes a short-lived access token, a rotating opaque refresh token, and the initial workspace. Send `Authorization: Bearer <access_token>` and `X-Workspace-ID: <workspace_id>` to workspace-scoped APIs. Use `/api/v1/workspaces` to create/list workspaces, `/api/v1/conversations` for persisted chats, `/api/v1/rag/answer` for validated answers, and `/api/v1/documents` for uploads and paginated document lists. Progress SSE is available at `/api/v1/documents/{id}/events`; validated answer SSE sends one complete event at `/api/v1/rag/answer/stream`.
 
 PostgreSQL is managed by Alembic and SQLAlchemy models. The OpenAPI document is served at `/openapi.json`; the generated example collection is [postman/DocuMind-API.postman_collection.json](postman/DocuMind-API.postman_collection.json). Read [Production backend](docs/architecture/production-backend.md) for entity relationships, token rotation, tenant boundaries, local requests and migration/recovery behavior. Existing Phase 5/6 records migrate into locked legacy identities; reindex them after securely assigning those records to an authenticated workspace member.
+
+## Phase 9 · Production-oriented frontend
+
+The Next.js app now provides landing, login/registration, dashboard, document library, AI chat, usage and settings pages. The document/chat workflow uses the Phase 8 APIs through a server-side proxy with HttpOnly rotating-token cookies, workspace scoping, SSE progress/validated answers, source previews, feedback, and clear supported/partial/conflicting/insufficient answer states. The chat uses a responsive split view; light and dark themes are available. Usage is currently object/job/chat counts, not exact model billing. The [frontend guide](docs/architecture/production-frontend.md) covers session flow, states, limitations and tests.
+
+Run `make browser` for the ten isolated component tests and Playwright flows. The Playwright fixtures mock API responses, so they validate the browser path without replacing the Phase 8 live backend integration gate.
