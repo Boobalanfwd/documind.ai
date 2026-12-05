@@ -1,4 +1,4 @@
-.PHONY: env setup infra down api web build check test live browser vector-demo
+.PHONY: env setup infra down api web build check test live browser vector-demo rag-demo
 
 env:
 	python3 scripts/local_env.py
@@ -41,3 +41,6 @@ chat:
 
 vector-demo:
 	cd backend && uv run --locked python -m documind.vector_demo $(VECTOR_ARGS)
+
+rag-demo:
+	cd backend && uv run --locked python -m documind.rag_cli $(RAG_ARGS)

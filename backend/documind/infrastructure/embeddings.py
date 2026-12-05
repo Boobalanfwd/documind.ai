@@ -57,7 +57,7 @@ class Model2VecEmbeddingProvider(EmbeddingProvider):
 
     def __init__(self, model_name: str):
         try:
-            from model2vec import StaticModel
+            from model2vec import StaticModel  # type: ignore[import-not-found]
 
             self.local_model: Any = StaticModel.from_pretrained(model_name)
         except Exception:

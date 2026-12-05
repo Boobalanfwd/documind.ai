@@ -104,3 +104,23 @@ flowchart LR
     Store --> Qdrant[Native Qdrant client]
     Qdrant --> Collection[(Dense collection and payload)]
 ```
+
+## Phase 4 document-grounded answer path
+
+PDF ingestion and question answering share the Phase 3 embedding and Qdrant contracts. Ingestion preserves page numbers, chunks each page with token overlap, and stores stable chunk IDs. Retrieval embeds the question and applies a document payload filter. The application checks the caller's allowed document IDs before search, packs the top results under a token budget, asks the existing Generator for strict structured output and resolves every citation from backend payloads.
+
+```mermaid
+flowchart LR
+    PDF[Selected PDF] --> Parser[Page-preserving parser]
+    Parser --> Chunker[512-token chunks / 64 overlap]
+    Chunker --> Embed[EmbeddingProvider]
+    Embed --> Qdrant[(Qdrant with document and page payload)]
+    Question --> Auth[Selected ID is in allowed IDs]
+    Auth --> QueryEmbed[Question embedding]
+    QueryEmbed --> Search[Top-K filtered by document ID]
+    Qdrant --> Search
+    Search --> Context[Token-budgeted JSON context]
+    Context --> Generator[Strict grounded Generator]
+    Generator --> Resolve[Validate chunk IDs and resolve page metadata]
+    Resolve --> Answer[Answer or abstention with citations]
+```

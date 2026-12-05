@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import AnyHttpUrl, Field, SecretStr
+from pydantic import AnyHttpUrl, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -54,3 +54,25 @@ class EmbeddingSettings(BaseSettings):
     qdrant_api_key: SecretStr | None = None
     vector_collection: str = Field(default="documind_demo", min_length=1)
     embedding_timeout_seconds: float = Field(default=60, gt=0, le=300)
+
+
+class RAGSettings(BaseSettings):
+    """Retrieval and context bounds for the local PDF question-answering flow."""
+
+    model_config = Settings.model_config.copy()
+    rag_chunk_size_tokens: int = Field(default=512, ge=1, le=4096)
+    rag_chunk_overlap_tokens: int = Field(default=64, ge=0, le=1024)
+    rag_top_k: int = Field(default=5, ge=1, le=50)
+    rag_context_budget_tokens: int = Field(default=3000, ge=1, le=32000)
+    rag_min_relevance_score: float = Field(default=0.15, ge=-1, le=1)
+    rag_chunk_tokenizer_model: str = Field(default="text-embedding-3-small", min_length=1)
+    rag_context_tokenizer_model: str = Field(default="gpt-4.1-mini", min_length=1)
+    rag_collection: str = Field(default="documind_rag", min_length=1)
+    rag_max_pdf_bytes: int = Field(default=50 * 1024 * 1024, ge=1)
+    rag_max_pdf_pages: int = Field(default=1000, ge=1)
+
+    @model_validator(mode="after")
+    def validate_chunk_overlap(self) -> "RAGSettings":
+        if self.rag_chunk_overlap_tokens >= self.rag_chunk_size_tokens:
+            raise ValueError("chunk overlap must be smaller than chunk size")
+        return self

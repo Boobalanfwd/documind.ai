@@ -2,7 +2,7 @@
 
 ## Current scope
 
-Phase 0 established the design baseline. Phase 1 adds the first executable vertical slice: a browser displays the status of four real infrastructure services through a versioned Python API. Phase 2 adds model generation through official SDKs. Phase 3 adds embedding providers and native Qdrant vector search. Identity, tenant data access and document ingestion remain future milestones.
+Phase 0 established the design baseline. Phase 1 adds the first executable vertical slice: a browser displays the status of four real infrastructure services through a versioned Python API. Phase 2 adds model generation through official SDKs. Phase 3 adds embedding providers and native Qdrant vector search. Phase 4 adds a local PDF RAG engine with explicit document scoping. Identity, tenant access and durable ingestion remain future milestones.
 
 ## Implementation inventory
 
@@ -67,3 +67,16 @@ Suggested commit: `feat: add async LLM providers and development chatbot`. Phase
 | Verification | Offline vector math tests and native Qdrant in-memory integration exercise insert/search/filter/delete and mismatch paths. Ruff and strict mypy are included in the gate. |
 
 See [embeddings and vector search](docs/architecture/embeddings-and-vector-search.md) for the tutorial and query journey. Paid OpenAI calls and a remote Qdrant service are not needed for offline tests. Suggested commit: `feat: add embeddings and Qdrant semantic search`.
+
+## Phase 4 acceptance · basic retrieval-augmented generation
+
+| Criterion | Evidence |
+|---|---|
+| PDF text and pages | `PDFParser` extracts each page independently and preserves one-based page references; encrypted, malformed, oversized and textless inputs return stable error codes. |
+| Token chunking and index | Configurable `tiktoken` windows default to 512 tokens with 64-token overlap. Each chunk is embedded and stored with document, page, token-range and source metadata. |
+| Scoped Top-K retrieval | The use case requires both a selected document and the caller's authorized document IDs, then filters Qdrant by the selected document ID. |
+| Bounded grounded generation | The context builder enforces a token budget. Strict structured output returns source chunk IDs; citations are resolved against backend payloads. Low relevance, unanswerable model output and invalid citations are handled explicitly. |
+| Demonstration and evaluation | `make rag-demo` indexes the sample two-page policy and answers from it. The JSONL dataset has three supported and one unsupported question. |
+| Verification | Pytest covers page extraction, chunk overlap, context budget, Qdrant scope, citations, access denial, model abstention, no-evidence abstention and invalid citations. |
+
+The step-by-step explanation is [RAG fundamentals](docs/architecture/rag-fundamentals.md). These tests use generated text PDFs, a deterministic embedding fixture, the real Qdrant in-memory client and the Phase 2 structured-output validator. A paid generation call and live service stack were not used. The CLI treats the provided PDF as the only authorized document; shared services must supply `authorized_document_ids` from real identity checks before use. The tiktoken model vocabulary downloads on first use unless cached. Suggested commit: `feat: add document-scoped PDF RAG pipeline`.
