@@ -123,7 +123,6 @@ async function forward(request: NextRequest, params: { path: string[] }) {
   ].includes(endpoint);
   const shouldRefresh =
     upstream.status === 401 &&
-    access &&
     cookieStore.get("dm_refresh") &&
     !authEndpointDoesNotRefresh;
   if (shouldRefresh) {

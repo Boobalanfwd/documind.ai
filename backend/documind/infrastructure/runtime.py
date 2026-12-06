@@ -59,10 +59,20 @@ async def open_ingestion_pipeline() -> AsyncIterator[IngestionPipeline]:
     if embedding.embedding_provider == "model2vec":
         provider = Model2VecEmbeddingProvider(embedding.local_embedding_model)
     else:
-        if not embedding.openai_api_key:
+        key = (
+            embedding.gemini_api_key
+            if embedding.embedding_provider == "gemini"
+            else embedding.openai_api_key
+        )
+        if not key or not key.get_secret_value().strip():
             raise EmbeddingError("provider_key_missing")
         async with openai.AsyncOpenAI(
-            api_key=embedding.openai_api_key.get_secret_value(),
+            api_key=key.get_secret_value(),
+            base_url=(
+                "https://generativelanguage.googleapis.com/v1beta/openai/"
+                if embedding.embedding_provider == "gemini"
+                else None
+            ),
             timeout=embedding.embedding_timeout_seconds,
             max_retries=0,
         ) as openai_client:
@@ -94,6 +104,7 @@ async def _with_vector_client(
     client = AsyncQdrantClient(
         host=embedding.qdrant_host,
         port=embedding.qdrant_port,
+        https=embedding.qdrant_https,
         api_key=embedding.qdrant_api_key.get_secret_value()
         if embedding.qdrant_api_key
         else base.qdrant_api_key.get_secret_value(),

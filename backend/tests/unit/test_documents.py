@@ -145,3 +145,30 @@ def test_status_values_are_stable_for_persistence() -> None:
         "DELETING",
     ]
     assert uuid4()
+
+
+def test_text_pdf_works_without_optional_docling() -> None:
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=300, height=300)
+    font = DictionaryObject(
+        {
+            NameObject("/Type"): NameObject("/Font"),
+            NameObject("/Subtype"): NameObject("/Type1"),
+            NameObject("/BaseFont"): NameObject("/Helvetica"),
+        }
+    )
+    page[NameObject("/Resources")] = DictionaryObject(
+        {NameObject("/Font"): DictionaryObject({NameObject("/F1"): font})}
+    )
+    stream = DecodedStreamObject()
+    stream.set_data(b"BT /F1 12 Tf 20 200 Td (Upload regression test) Tj ET")
+    page[NameObject("/Contents")] = writer._add_object(stream)
+    output = BytesIO()
+    writer.write(output)
+    parsed = ParserRegistry().parse(output.getvalue(), "test.pdf")
+    assert parsed.parser == "pypdf"
+    assert parsed.blocks[0].text == "Upload regression test"
+    assert parsed.blocks[0].location == {"page_number": 1}

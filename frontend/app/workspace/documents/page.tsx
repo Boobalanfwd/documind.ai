@@ -28,6 +28,10 @@ export default function DocumentsPage() {
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const statusKey = documents.map((item) => `${item.id}:${item.status}`).join(",");
+  const activeDocumentKey = documents
+    .filter((item) => !["INDEXED", "FAILED"].includes(item.status))
+    .map((item) => item.id)
+    .join(",");
   const preview = usePdfPreview(
     selected?.media_type === "application/pdf" ? selected.id : undefined,
   );
@@ -37,8 +41,9 @@ export default function DocumentsPage() {
       "/documents?limit=100&offset=0",
     );
     setDocuments(response.items);
+    setError("");
     setSelected(
-      (current) => response.items.find((item) => item.id === current?.id) ?? current,
+      (current) => response.items.find((item) => item.id === current?.id) ?? null,
     );
   }, []);
   useEffect(() => {
@@ -46,9 +51,7 @@ export default function DocumentsPage() {
   }, [load, activeWorkspace?.id]);
 
   useEffect(() => {
-    const activeIds = documents
-      .filter((item) => !["INDEXED", "FAILED", "DELETING"].includes(item.status))
-      .map((item) => item.id);
+    const activeIds = activeDocumentKey ? activeDocumentKey.split(",") : [];
     if (!activeIds.length) return;
     const sources: EventSource[] = [];
     for (const documentId of activeIds) {
@@ -59,16 +62,24 @@ export default function DocumentsPage() {
       source.addEventListener("progress", (event) => {
         const update = JSON.parse((event as MessageEvent<string>).data) as Pick<
           DocumentRecord,
-          "status" | "progress"
+          "status" | "progress" | "error_code"
         > & { document_id: string };
+        if (["INDEXED", "FAILED"].includes(update.status)) source.close();
         setDocuments((items) =>
           items.map((item) =>
             item.id === update.document_id
-              ? { ...item, status: update.status, progress: update.progress }
+              ? {
+                  ...item,
+                  status: update.status,
+                  progress: update.progress,
+                  error_code: update.error_code,
+                }
               : item,
           ),
         );
       });
+      // Polling remains available if the stream closes or authentication expires.
+      source.onerror = () => source.close();
       source.addEventListener("deleted", () => {
         setDocuments((items) => items.filter((item) => item.id !== documentId));
         source.close();
@@ -76,38 +87,27 @@ export default function DocumentsPage() {
       sources.push(source);
     }
     return () => sources.forEach((source) => source.close());
-  }, [statusKey]);
+  }, [activeDocumentKey]);
 
   useEffect(() => {
     const activeIds = documents
-      .filter((item) => !["INDEXED", "FAILED", "DELETING"].includes(item.status))
+      .filter((item) => !["INDEXED", "FAILED"].includes(item.status))
       .map((item) => item.id);
     if (!activeIds.length) return;
     let live = true;
     const poll = async () => {
-      const updates = await Promise.allSettled(
-        activeIds.map((id) =>
-          api<Pick<DocumentRecord, "status" | "progress" | "error_code">>(
-            `/documents/${id}/progress`,
-          ).then((job) => ({ id, ...job })),
-        ),
-      );
-      if (!live) return;
-      setDocuments((items) =>
-        items.map((item) => {
-          const update = updates.find(
-            (result) => result.status === "fulfilled" && result.value.id === item.id,
-          );
-          return update?.status === "fulfilled"
-            ? {
-                ...item,
-                status: update.value.status,
-                progress: update.value.progress,
-                error_code: update.value.error_code,
-              }
-            : item;
-        }),
-      );
+      try {
+        const response = await api<{ items: DocumentRecord[] }>(
+          "/documents?limit=100&offset=0",
+        );
+        if (!live) return;
+        setDocuments(response.items);
+        setSelected(
+          (current) => response.items.find((item) => item.id === current?.id) ?? null,
+        );
+      } catch {
+        // Keep the last known state during a transient connection failure.
+      }
     };
     void poll();
     const timer = window.setInterval(() => void poll(), 1500);
@@ -137,9 +137,16 @@ export default function DocumentsPage() {
         ]);
         setSelected(record);
       } else {
-        const detail =
-          (JSON.parse(request.responseText || "{}") as { error?: { code?: string } })
-            .error?.code ?? "upload_failed";
+        let detail = `upload_failed_${request.status}`;
+        try {
+          const body = JSON.parse(request.responseText || "{}") as {
+            error?: { code?: string };
+            detail?: string;
+          };
+          detail = body.error?.code ?? body.detail ?? detail;
+        } catch {
+          // A proxy may return an HTML error instead of API JSON.
+        }
         setError(errorMessage(new Error(detail)));
       }
     };
@@ -210,12 +217,7 @@ export default function DocumentsPage() {
           <UploadCloud size={22} />
         </span>
         <div>
-          <strong>
-            Drop a file here or{" "}
-            <button onClick={() => fileInput.current?.click()} type="button">
-              browse files
-            </button>
-          </strong>
+          <strong>Drag a file here to upload</strong>
           <span>
             PDF, DOCX, PPTX, XLSX, CSV, TXT, Markdown, and text images · up to 50 MB
           </span>
@@ -312,6 +314,9 @@ export default function DocumentsPage() {
               </button>
               <div className="document-state">
                 <StatusPill status={document.status} />
+                {document.error_code && (
+                  <small>{errorMessage(new Error(document.error_code))}</small>
+                )}
                 {!["INDEXED", "FAILED", "DELETING"].includes(document.status) && (
                   <span className="row-progress">{document.progress ?? 0}%</span>
                 )}
@@ -376,11 +381,6 @@ export default function DocumentsPage() {
                   ? "Try a different search or status."
                   : "Upload a document to make it searchable."}
               </span>
-              {!documents.length && (
-                <Button onClick={() => fileInput.current?.click()} variant="primary">
-                  Upload your first file
-                </Button>
-              )}
             </div>
           )}
         </Card>

@@ -24,7 +24,7 @@ from documind.infrastructure.malware_scanner import MalwareScanError, scan_uploa
 from documind.infrastructure.object_storage import S3ObjectStorage
 from documind.infrastructure.rate_limiter import enforce_rate_limit
 from documind.infrastructure.runtime import application_repository, repository
-from documind.infrastructure.settings import AuthSettings, DocumentSettings
+from documind.infrastructure.settings import AuthSettings, DocumentSettings, EmbeddingSettings
 from documind.presentation.dependencies import current_user, workspace_context
 
 router = APIRouter(prefix="/api/v1/documents", tags=["documents"])
@@ -46,6 +46,16 @@ async def upload_document(
 ) -> dict[str, Any]:
     await enforce_rate_limit(f"upload:{user['id']}", AuthSettings().upload_rate_limit_per_minute)
     settings = DocumentSettings()
+    embedding_settings = EmbeddingSettings()
+    key = (
+        embedding_settings.gemini_api_key
+        if embedding_settings.embedding_provider == "gemini"
+        else embedding_settings.openai_api_key
+    )
+    if embedding_settings.embedding_provider != "model2vec" and (
+        key is None or not key.get_secret_value().strip()
+    ):
+        raise HTTPException(status_code=503, detail="embedding_provider_not_configured")
     content = await file.read(settings.document_max_upload_bytes + 1)
     try:
         validated = validate_upload(
@@ -85,9 +95,19 @@ async def upload_document(
             "object_key": f"{workspace_id}/{doc_id}/{validated.sha256}",
         }
     )
-    if created or row["status"] == DocumentStatus.UPLOADED.value:
+    if created or row["status"] in {DocumentStatus.UPLOADED.value, DocumentStatus.FAILED.value}:
         storage = S3ObjectStorage.from_env()
-        await storage.put(str(row["object_key"]), content, validated.media_type)
+        try:
+            await storage.put(str(row["object_key"]), content, validated.media_type)
+        except DocumentError as exc:
+            await repo.progress(
+                row["id"],
+                int(row["generation"]),
+                DocumentStatus.FAILED,
+                0,
+                error_code=exc.code,
+            )
+            raise HTTPException(status_code=503, detail=exc.code) from None
         row = await repo.queue(row["id"], workspace_id)
     if row["status"] == DocumentStatus.QUEUED.value:
         try:
@@ -208,7 +228,7 @@ async def document_progress_events(
         raise HTTPException(status_code=404, detail="document_not_found")
 
     async def events() -> AsyncIterator[str]:
-        terminal = {"INDEXED", "FAILED", "DELETING"}
+        terminal = {"INDEXED", "FAILED"}
         for _ in range(240):
             current = await repository().get(document_id, workspace_id)
             if current is None:

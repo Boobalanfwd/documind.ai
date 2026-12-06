@@ -19,6 +19,7 @@ class OpenAIEmbeddingProvider(EmbeddingProvider):
     name = "openai"
 
     def __init__(self, client: openai.AsyncOpenAI, settings: EmbeddingSettings):
+        self.name = settings.embedding_provider
         self.client = client
         self.settings = settings
         self.model = settings.embedding_model
@@ -58,15 +59,28 @@ class OpenAIEmbeddingProvider(EmbeddingProvider):
             )
             if len(response.data) != len(texts):
                 raise EmbeddingError("invalid_provider_response")
+            # Gemini's compatibility API omits the protobuf default index (zero).
+            # Validate a complete index set before restoring input order.
+            indexed = [
+                (
+                    0 if self.name == "gemini" and item.index is None else item.index,
+                    item,
+                )
+                for item in response.data
+            ]
+            if {index for index, _ in indexed} != set(range(len(texts))):
+                raise EmbeddingError("invalid_provider_response")
             return [
                 Embedding(values=item.embedding, model=response.model, version=self.version)
-                for item in sorted(response.data, key=lambda item: item.index)
+                for _, item in sorted(indexed, key=lambda pair: pair[0])
             ]
         except EmbeddingError:
             raise
         except openai.APIStatusError as exc:
             code = (
-                "provider_authentication"
+                "provider_quota_exhausted"
+                if exc.code in {"insufficient_quota", "credit_balance_exhausted"}
+                else "provider_authentication"
                 if exc.status_code in (401, 403)
                 else "provider_rejected_request"
             )

@@ -71,3 +71,16 @@ Known extraction limitations:
 - A message broker carries small task messages; workers do slow work outside API requests. Celery retry alone does not provide exactly-once execution, which is why tasks are idempotent.
 - SHA-256 fingerprints bytes for integrity and duplicate detection. It does not prove that two differently encoded files contain the same meaning.
 - A payload is searchable metadata attached to a vector. Qdrant filters should include authorization/document scope before the language model receives content.
+
+### Local storage and processing recovery
+
+`make env` creates a persistent `MINIO_KMS_SECRET_KEY` in the private `.env` file,
+including for existing environments. Recreate MinIO with `docker compose up -d minio`
+after generating it. Keep this key with your local backups: encrypted objects require
+the same key to be read. Uploads retain AES256 server-side encryption.
+
+If a previous storage write failed, upload the original file again; this repairs the
+existing failed record before queueing it. Retrying processing alone cannot restore
+missing file contents. Text PDFs use the installed pypdf reader; scanned PDFs and
+other Docling formats still require the `document-parsers` extra. Provider quota
+failures are shown explicitly and require restoring API credits before retrying.

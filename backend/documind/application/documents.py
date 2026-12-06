@@ -271,6 +271,35 @@ class XLSXParser(DocumentParser):
             raise DocumentError("xlsx_parse_failed") from None
 
 
+class PDFTextParser(DocumentParser):
+    """Extract embedded PDF text without requiring the optional OCR stack."""
+
+    extensions = frozenset({".pdf"})
+
+    def __init__(self, *, max_pages: int = 1000):
+        self.max_pages = max_pages
+
+    def parse(self, content: bytes, filename: str) -> ParsedDocument:
+        from pypdf import PdfReader
+
+        try:
+            reader = PdfReader(io.BytesIO(content))
+            if len(reader.pages) > self.max_pages:
+                raise DocumentError("parser_resource_limit")
+            blocks = tuple(
+                ParsedBlock(text, location={"page_number": number})
+                for number, page in enumerate(reader.pages, 1)
+                if (text := (page.extract_text() or "").strip())
+            )
+            if blocks:
+                return ParsedDocument(blocks, "pypdf")
+        except DocumentError:
+            raise
+        except Exception:
+            raise DocumentError("document_parse_failed") from None
+        return DoclingParser(max_pages=self.max_pages).parse(content, filename)
+
+
 class DoclingParser(DocumentParser):
     """Optional structure-aware parser; the document-parsers extra supplies Docling/OCR."""
 
@@ -363,6 +392,7 @@ class ParserRegistry:
             PlainTextParser(),
             CSVParser(),
             XLSXParser(),
+            PDFTextParser(max_pages=max_pdf_pages),
             DoclingParser(max_pages=max_pdf_pages, max_image_pixels=max_image_pixels),
         )
 

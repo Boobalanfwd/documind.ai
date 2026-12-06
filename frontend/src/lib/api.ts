@@ -140,8 +140,10 @@ export async function streamAnswer(
     body: JSON.stringify(body),
     signal,
   });
-  if (!response.ok || !response.body)
-    throw new Error(`answer_request_failed_${response.status}`);
+  if (!response.ok || !response.body) {
+    const payload = (await response.json().catch(() => ({}))) as ApiError;
+    throw new Error(payload.error?.code ?? `answer_request_failed_${response.status}`);
+  }
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
@@ -165,9 +167,21 @@ export function errorMessage(error: unknown): string {
   const code = error instanceof Error ? error.message : "unknown_error";
   const messages: Record<string, string> = {
     authentication_required: "Please sign in to continue.",
+    provider_quota_exhausted:
+      "Processing is blocked because the embedding API has no remaining credits. Restore API credits, then retry this document.",
+    provider_authentication:
+      "The embedding API rejected the configured key. Update the server API key before retrying.",
+    object_storage_read_failed:
+      "The stored file could not be read. Upload the original file again to restore it.",
+    object_storage_write_failed:
+      "The file could not be saved. Check the storage service and upload it again.",
+    docling_extra_required:
+      "This file needs the optional document parser/OCR package installed on the server.",
     document_not_found: "This document is no longer available in this workspace.",
     document_not_indexed:
       "This document is still processing. Try again when indexing is complete.",
+    embedding_provider_not_configured:
+      "Document processing is not configured. Add an embedding API key to the server environment and restart DocuMind.",
     rate_limit_exceeded: "Too many requests. Please wait a moment and try again.",
     rate_limiter_unavailable:
       "The service is temporarily unavailable. Try again shortly.",

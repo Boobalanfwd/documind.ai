@@ -7,6 +7,7 @@ import {
   Check,
   ChevronDown,
   Copy,
+  CircleAlert,
   FileText,
   LoaderCircle,
   MessageSquarePlus,
@@ -163,11 +164,13 @@ export default function ChatPage() {
   const [messages, setMessages] = useState<ChatItem[]>([]);
   const [question, setQuestion] = useState("");
   const [answering, setAnswering] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [activeCitation, setActiveCitation] = useState<Citation | null>(null);
   const [copiedId, setCopiedId] = useState("");
   const [docsOpen, setDocsOpen] = useState(true);
   const [search, setSearch] = useState("");
+  const [sourceSearch, setSourceSearch] = useState("");
   const bottom = useRef<HTMLDivElement>(null);
   const indexedDocuments = documents.filter((item) => item.status === "INDEXED");
 
@@ -220,7 +223,10 @@ export default function ChatPage() {
   }, []);
 
   useEffect(() => {
-    void load().catch((reason: unknown) => setError(errorMessage(reason)));
+    setLoading(true);
+    void load()
+      .catch((reason: unknown) => setError(errorMessage(reason)))
+      .finally(() => setLoading(false));
   }, [load, activeWorkspace?.id]);
   useEffect(() => {
     bottom.current?.scrollIntoView({ behavior: "smooth" });
@@ -331,7 +337,7 @@ export default function ChatPage() {
   }
 
   const visibleDocuments = indexedDocuments.filter((item) =>
-    item.filename.toLowerCase().includes(search.toLowerCase()),
+    item.filename.toLowerCase().includes(sourceSearch.toLowerCase()),
   );
   return (
     <div className="page-content chat-page">
@@ -347,12 +353,12 @@ export default function ChatPage() {
           <MessageSquarePlus size={17} /> New chat
         </Button>
       </div>
-      <div className="chat-split">
+      <div className={`chat-split ${activeCitation ? "with-source-preview" : ""}`}>
         <aside className="chat-history">
           <div className="chat-history-header">
             <div>
-              <p className="eyebrow">YOUR HISTORY</p>
-              <h2>Conversations</h2>
+              <p className="eyebrow">ACTIVITY</p>
+              <h2>Conversation history</h2>
             </div>
             <button
               aria-label="Start a new chat"
@@ -419,8 +425,8 @@ export default function ChatPage() {
                   <input
                     aria-label="Search source documents"
                     placeholder="Find a document"
-                    onChange={(event) => setSearch(event.target.value)}
-                    value={search}
+                    onChange={(event) => setSourceSearch(event.target.value)}
+                    value={sourceSearch}
                   />
                 </label>
                 <div className="source-list">
@@ -470,15 +476,41 @@ export default function ChatPage() {
             </span>
           </div>
           {error && (
-            <div className="inline-error chat-error" role="alert">
-              {error}
+            <div className="chat-failure" role="alert">
+              <CircleAlert size={20} aria-hidden="true" />
+              <div>
+                <strong>Something went wrong</strong>
+                <span>{error}</span>
+              </div>
+              {question && !answering && (
+                <button
+                  onClick={() => document.getElementById("question")?.focus()}
+                  type="button"
+                >
+                  Review question
+                </button>
+              )}
               <button onClick={() => setError("")} type="button">
                 Dismiss
               </button>
             </div>
           )}
           <div className="message-list">
-            {messages.length === 0 && (
+            {loading && (
+              <div className="chat-loading" role="status" aria-live="polite">
+                <span className="chat-loading-mark">
+                  <Bot size={25} />
+                </span>
+                <strong>Opening your workspace</strong>
+                <span>Loading conversations and available documents…</span>
+                <span className="loading-dots" aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+              </div>
+            )}
+            {!loading && messages.length === 0 && (
               <div className="chat-empty">
                 <span className="chat-empty-icon">
                   <Bot size={26} />
@@ -518,12 +550,20 @@ export default function ChatPage() {
                 <article className="assistant-message" key={message.id}>
                   <div className="assistant-avatar">
                     <span className="brand-mark">D</span>
-                    <strong>DocuMind</strong>
+                    <strong>AI Assistant</strong>
                     <span className="answer-label">ANSWER</span>
                   </div>
                   {message.pending ? (
-                    <div className="thinking">
-                      <LoaderCircle className="spin" size={17} /> Reviewing your sources…
+                    <div className="chat-thinking" role="status" aria-live="polite">
+                      <span className="loading-dots" aria-hidden="true">
+                        <i />
+                        <i />
+                        <i />
+                      </span>
+                      <div>
+                        <strong>Reviewing your sources</strong>
+                        <span>Finding relevant passages and checking the answer…</span>
+                      </div>
                     </div>
                   ) : (
                     <>
@@ -611,76 +651,78 @@ export default function ChatPage() {
             </div>
           </form>
         </section>
-        <aside className="source-preview">
-          <div className="source-preview-header">
-            <div>
-              <p className="eyebrow">SOURCE PREVIEW</p>
-              <h2>{activeCitation?.filename ?? "Your document"}</h2>
-            </div>
-            {activeCitation && (
-              <button
-                aria-label="Close source preview"
-                className="icon-button"
-                onClick={() => setActiveCitation(null)}
-                type="button"
-              >
-                <PanelRightClose size={17} />
-              </button>
-            )}
-          </div>
-          {activeCitation ? (
-            <>
-              <div className="source-location">
-                <FileText size={15} />
-                {activeCitation.page_number
-                  ? `Page ${activeCitation.page_number}`
-                  : "Source passage"}
-                <span>·</span>
-                {activeCitation.document_id.slice(0, 8)}
+        {activeCitation && (
+          <aside className="source-preview">
+            <div className="source-preview-header">
+              <div>
+                <p className="eyebrow">SOURCE PREVIEW</p>
+                <h2>{activeCitation?.filename ?? "Your document"}</h2>
               </div>
-              {activeCitation.page_number ? (
-                <SourceDocumentPreview citation={activeCitation} />
-              ) : (
-                <div className="evidence-preview">{activeCitation.text}</div>
+              {activeCitation && (
+                <button
+                  aria-label="Close source preview"
+                  className="icon-button"
+                  onClick={() => setActiveCitation(null)}
+                  type="button"
+                >
+                  <PanelRightClose size={17} />
+                </button>
               )}
-              <div className="evidence-card">
-                <div>
-                  <ShieldCheck size={15} />
-                  <strong>Source evidence</strong>
-                </div>
-                <p>
-                  {activeCitation.text ??
-                    "Evidence is saved with the cited answer. Open the document to review this location."}
-                </p>
-                {activeCitation.page_number && (
-                  <a
-                    href={`/api/backend/api/v1/documents/${activeCitation.document_id}/download#page=${activeCitation.page_number}`}
-                    rel="noreferrer"
-                    target="_blank"
-                  >
-                    Open source at page {activeCitation.page_number}{" "}
-                    <ArrowDown size={13} />
-                  </a>
-                )}
-              </div>
-              <div className="preview-note">
-                A coordinate highlight appears when the source metadata includes a page
-                bounding box.
-              </div>
-            </>
-          ) : (
-            <div className="preview-empty">
-              <span>
-                <FileText size={24} />
-              </span>
-              <strong>Evidence appears here</strong>
-              <p>
-                Select a source citation in an answer to preview the matching document
-                page and passage.
-              </p>
             </div>
-          )}
-        </aside>
+            {activeCitation ? (
+              <>
+                <div className="source-location">
+                  <FileText size={15} />
+                  {activeCitation.page_number
+                    ? `Page ${activeCitation.page_number}`
+                    : "Source passage"}
+                  <span>·</span>
+                  {activeCitation.document_id.slice(0, 8)}
+                </div>
+                {activeCitation.page_number ? (
+                  <SourceDocumentPreview citation={activeCitation} />
+                ) : (
+                  <div className="evidence-preview">{activeCitation.text}</div>
+                )}
+                <div className="evidence-card">
+                  <div>
+                    <ShieldCheck size={15} />
+                    <strong>Source evidence</strong>
+                  </div>
+                  <p>
+                    {activeCitation.text ??
+                      "Evidence is saved with the cited answer. Open the document to review this location."}
+                  </p>
+                  {activeCitation.page_number && (
+                    <a
+                      href={`/api/backend/api/v1/documents/${activeCitation.document_id}/download#page=${activeCitation.page_number}`}
+                      rel="noreferrer"
+                      target="_blank"
+                    >
+                      Open source at page {activeCitation.page_number}{" "}
+                      <ArrowDown size={13} />
+                    </a>
+                  )}
+                </div>
+                <div className="preview-note">
+                  A coordinate highlight appears when the source metadata includes a page
+                  bounding box.
+                </div>
+              </>
+            ) : (
+              <div className="preview-empty">
+                <span>
+                  <FileText size={24} />
+                </span>
+                <strong>Evidence appears here</strong>
+                <p>
+                  Select a source citation in an answer to preview the matching document
+                  page and passage.
+                </p>
+              </div>
+            )}
+          </aside>
+        )}
       </div>
     </div>
   );

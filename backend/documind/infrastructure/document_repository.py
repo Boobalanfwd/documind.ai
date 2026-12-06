@@ -301,10 +301,45 @@ class DocumentRepository:
                     await connection.execute(
                         """SELECT o.document_id,o.generation,d.workspace_id FROM ingestion_outbox o
                         JOIN documents d ON d.id=o.document_id WHERE o.dispatched_at IS NULL
-                        AND d.status='QUEUED' ORDER BY o.id FOR UPDATE OF o SKIP LOCKED LIMIT %s""",
+                        AND d.status='QUEUED' ORDER BY o.id LIMIT %s
+                        FOR UPDATE OF o SKIP LOCKED""",
                         (limit,),
                     )
                 ).fetchall()
+                return [dict(row) for row in rows]
+
+    async def recover_stale_uploads(self, limit: int = 100) -> builtins.list[dict[str, Any]]:
+        """Queue uploads whose process died after storing the object but before queueing it."""
+        async with await psycopg.AsyncConnection.connect(
+            self.conninfo, row_factory=dict_row
+        ) as connection:
+            async with connection.transaction():
+                rows = await (
+                    await connection.execute(
+                        """SELECT id,generation,workspace_id FROM documents
+                        WHERE status='UPLOADED' AND updated_at < now() - interval '2 minutes'
+                        ORDER BY updated_at LIMIT %s FOR UPDATE SKIP LOCKED""",
+                        (limit,),
+                    )
+                ).fetchall()
+                for row in rows:
+                    await connection.execute(
+                        "UPDATE documents SET status='QUEUED',progress=0,updated_at=now() "
+                        "WHERE id=%s",
+                        (row["id"],),
+                    )
+                    await connection.execute(
+                        """INSERT INTO ingestion_outbox(document_id,generation)
+                        VALUES (%s,%s) ON CONFLICT DO NOTHING""",
+                        (row["id"], row["generation"]),
+                    )
+                    await connection.execute(
+                        """INSERT INTO ingestion_jobs(id,document_id,generation,status)
+                        VALUES (%s,%s,%s,'QUEUED') ON CONFLICT(document_id,generation)
+                        DO UPDATE SET status='QUEUED',progress=0,error_code=NULL,
+                        updated_at=now()""",
+                        (f"{row['id']}:{row['generation']}", row["id"], row["generation"]),
+                    )
                 return [dict(row) for row in rows]
 
     async def claim_deletions(self, limit: int = 100) -> builtins.list[dict[str, Any]]:
@@ -419,6 +454,14 @@ class DocumentRepository:
 
     async def delete_record(self, document_id: UUID, owner_id: str) -> None:
         async with await psycopg.AsyncConnection.connect(self.conninfo) as connection:
-            await connection.execute(
-                "DELETE FROM documents WHERE id=%s AND owner_id=%s", (document_id, owner_id)
-            )
+            async with connection.transaction():
+                await connection.execute(
+                    "DELETE FROM ingestion_outbox WHERE document_id=%s", (document_id,)
+                )
+                await connection.execute(
+                    "DELETE FROM ingestion_jobs WHERE document_id=%s", (document_id,)
+                )
+                await connection.execute(
+                    "DELETE FROM documents WHERE id=%s AND owner_id=%s",
+                    (document_id, owner_id),
+                )

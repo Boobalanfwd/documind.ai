@@ -31,6 +31,7 @@ services:
     build: ./infra/minio
     command: ["server", "/data"]
     environment:
+      MINIO_KMS_SECRET_KEY: ${MINIO_KMS_SECRET_KEY:?Run make env to generate the local encryption key}
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?}
     ports: ["127.0.0.1:${MINIO_PORT:?}:9000"]

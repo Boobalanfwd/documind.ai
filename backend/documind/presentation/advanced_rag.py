@@ -6,7 +6,7 @@
 import json
 import time
 from collections.abc import AsyncIterator, Mapping, Sequence
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -37,18 +37,22 @@ class ConversationTurn(BaseModel):
     content: StrictStr = Field(min_length=1, max_length=6000)
 
 
+# HTTP JSON represents UUIDs as strings, even when other fields are strict.
+RequestUUID = Annotated[UUID, Field(strict=False)]
+
+
 class QuestionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     question: StrictStr = Field(min_length=1, max_length=6000)
-    document_ids: list[UUID] = Field(min_length=1, max_length=20)
+    document_ids: list[RequestUUID] = Field(min_length=1, max_length=20)
     history: list[ConversationTurn] = Field(default_factory=list, max_length=6)
-    conversation_id: UUID | None = None
+    conversation_id: RequestUUID | None = None
 
 
 class ConversationQuestion(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     question: StrictStr = Field(min_length=1, max_length=6000)
-    document_ids: list[UUID] = Field(min_length=1, max_length=20)
+    document_ids: list[RequestUUID] = Field(min_length=1, max_length=20)
 
 
 async def answer_in_workspace(

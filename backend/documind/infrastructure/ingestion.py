@@ -17,6 +17,7 @@ from documind.application.documents import (
     ParserRegistry,
     StructureAwareChunker,
 )
+from documind.application.embeddings import EmbeddingError
 from documind.application.retrieval import SemanticSearch
 from documind.application.storage import ObjectStorage
 from documind.application.vectors import VectorStore
@@ -163,7 +164,7 @@ class IngestionPipeline:
             )
             if not indexed:
                 await self._cleanup_generation(document_id, generation)
-        except DocumentError as exc:
+        except (DocumentError, EmbeddingError) as exc:
             await self._cleanup_generation(document_id, generation)
             await self.repository.progress(
                 document_id, generation, DocumentStatus.FAILED, 100, error_code=exc.code

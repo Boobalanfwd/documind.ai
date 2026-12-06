@@ -13,3 +13,13 @@ except FileExistsError:
 else:
     with os.fdopen(descriptor, "w") as file:
         file.write("\n".join(lines) + "\n")
+
+# Existing environments also need a stable key for encrypted local object storage.
+# Never rotate this automatically: previously stored objects depend on it.
+import base64
+
+env_path = root / ".env"
+if not any(line.startswith("MINIO_KMS_SECRET_KEY=") for line in env_path.read_text().splitlines()):
+    key = base64.b64encode(secrets.token_bytes(32)).decode("ascii")
+    with env_path.open("a") as file:
+        file.write(f"\nMINIO_KMS_SECRET_KEY=documind-local:{key}\n")

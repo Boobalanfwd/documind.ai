@@ -29,8 +29,10 @@ class LLMSettings(BaseSettings):
     model_config = Settings.model_config.copy()
     app_env: Literal["development", "test", "production"] = "development"
     dev_generation_enabled: bool = False
-    llm_provider: Literal["openai", "ollama"] = "openai"
+    llm_provider: Literal["openai", "gemini", "ollama"] = "openai"
     openai_api_key: SecretStr | None = None
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = Field(default="gemini-2.5-flash", min_length=1)
     openai_model: str = Field(default="gpt-4.1-mini", min_length=1)
     ollama_model: str = Field(default="llama3.2:3b", min_length=1)
     ollama_host: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:11434")
@@ -46,13 +48,15 @@ class EmbeddingSettings(BaseSettings):
     """Settings for embeddings stay independent from chatbot generation options."""
 
     model_config = Settings.model_config.copy()
-    embedding_provider: Literal["openai", "model2vec"] = "openai"
+    embedding_provider: Literal["openai", "gemini", "model2vec"] = "openai"
     openai_api_key: SecretStr | None = None
+    gemini_api_key: SecretStr | None = None
     embedding_model: str = Field(default="text-embedding-3-small", min_length=1)
     embedding_dimensions: int = Field(default=1536, ge=1)
     local_embedding_model: str = Field(default="minishlab/potion-base-8M", min_length=1)
     qdrant_host: str = "127.0.0.1"
     qdrant_port: int = Field(default=16333, ge=1, le=65535)
+    qdrant_https: bool = False
     qdrant_api_key: SecretStr | None = None
     vector_collection: str = Field(default="documind_demo", min_length=1)
     embedding_timeout_seconds: float = Field(default=60, gt=0, le=300)

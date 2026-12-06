@@ -29,10 +29,20 @@ async def open_semantic_search(settings: EmbeddingSettings) -> AsyncIterator[Sem
             raise EmbeddingError("invalid_embedding_configuration")
         provider = Model2VecEmbeddingProvider(settings.local_embedding_model)
     else:
-        if not settings.openai_api_key or not settings.openai_api_key.get_secret_value().strip():
+        key = (
+            settings.gemini_api_key
+            if settings.embedding_provider == "gemini"
+            else settings.openai_api_key
+        )
+        if not key or not key.get_secret_value().strip():
             raise EmbeddingError("provider_key_missing")
         async with openai.AsyncOpenAI(
-            api_key=settings.openai_api_key.get_secret_value(),
+            api_key=key.get_secret_value(),
+            base_url=(
+                "https://generativelanguage.googleapis.com/v1beta/openai/"
+                if settings.embedding_provider == "gemini"
+                else None
+            ),
             timeout=settings.embedding_timeout_seconds,
             max_retries=0,
         ) as client:
@@ -50,6 +60,7 @@ async def _open_store(
     client = AsyncQdrantClient(
         host=settings.qdrant_host,
         port=settings.qdrant_port,
+        https=settings.qdrant_https,
         api_key=settings.qdrant_api_key.get_secret_value() if settings.qdrant_api_key else None,
         timeout=int(settings.embedding_timeout_seconds),
     )

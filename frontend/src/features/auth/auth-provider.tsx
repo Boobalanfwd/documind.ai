@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { useRouter } from "next/navigation";
@@ -30,6 +31,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [activeWorkspace, setActiveWorkspace] = useState<Workspace | null>(null);
   const [loading, setLoading] = useState(true);
+  const sessionVersion = useRef(0);
 
   const reloadWorkspaces = useCallback(async () => {
     const items = await api<Workspace[]>("/workspaces");
@@ -42,22 +44,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let alive = true;
+    const version = sessionVersion.current;
     void (async () => {
       try {
         const current = await api<User>("/auth/me");
-        if (!alive) return;
+        if (!alive || version !== sessionVersion.current) return;
         setUser(current);
         const items = await api<Workspace[]>("/workspaces");
-        if (!alive) return;
+        if (!alive || version !== sessionVersion.current) return;
         setWorkspaces(items);
         if (items[0]) {
           setActiveWorkspace(items[0]);
           await setWorkspace(items[0].id);
         }
       } catch {
-        if (alive) setUser(null);
+        if (alive && version === sessionVersion.current) setUser(null);
       } finally {
-        if (alive) setLoading(false);
+        if (alive && version === sessionVersion.current) setLoading(false);
       }
     })();
     return () => {
@@ -74,9 +77,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           body: JSON.stringify({ email, password }),
         },
       );
+      sessionVersion.current += 1;
       setUser(result.user);
+      setLoading(false);
       await reloadWorkspaces();
       router.replace("/workspace");
+      router.refresh();
     },
     [reloadWorkspaces, router],
   );
@@ -90,13 +96,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           body: JSON.stringify({ email, password }),
         },
       );
+      sessionVersion.current += 1;
       setUser(result.user);
+      setLoading(false);
       if (result.workspace) {
         setWorkspaces([result.workspace]);
         setActiveWorkspace(result.workspace);
         await setWorkspace(result.workspace.id);
       } else await reloadWorkspaces();
       router.replace("/workspace");
+      router.refresh();
     },
     [reloadWorkspaces, router],
   );
@@ -110,6 +119,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       credentials: "same-origin",
     }).catch(() => undefined);
     setUser(null);
+    sessionVersion.current += 1;
     setActiveWorkspace(null);
     router.replace("/");
   }, [router]);

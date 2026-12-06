@@ -11,7 +11,9 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 from starlette.middleware.base import RequestResponseEndpoint
 
+from documind.application.embeddings import EmbeddingError
 from documind.application.llm import GenerationError
+from documind.application.vectors import VectorStoreError
 
 logger = logging.getLogger("documind.http")
 
@@ -36,6 +38,22 @@ def install_http(app: FastAPI) -> None:
             {"error": {"code": code, "request_id": request.state.request_id}},
             status_code=status,
         )
+
+    @app.exception_handler(EmbeddingError)
+    async def embedding_error(request: Request, exc: EmbeddingError) -> Response:
+        status = {
+            "provider_quota_exhausted": 429,
+            "provider_rate_limited": 429,
+            "provider_key_missing": 503,
+            "provider_unavailable": 503,
+            "provider_timeout": 504,
+        }.get(exc.code, 502)
+        return error(request, status, exc.code)
+
+    @app.exception_handler(VectorStoreError)
+    async def vector_error(request: Request, exc: VectorStoreError) -> Response:
+        status = 409 if exc.code.startswith("incompatible_") else 503
+        return error(request, status, exc.code)
 
     @app.exception_handler(GenerationError)
     async def generation_error(request: Request, exc: GenerationError) -> Response:

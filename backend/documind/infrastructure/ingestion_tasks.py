@@ -6,6 +6,7 @@ from uuid import UUID
 from qdrant_client import AsyncQdrantClient
 
 from documind.application.documents import DocumentError, DocumentStatus
+from documind.application.embeddings import EmbeddingError
 from documind.infrastructure.celery_app import celery_app
 from documind.infrastructure.ingestion import run
 from documind.infrastructure.object_storage import S3ObjectStorage
@@ -20,6 +21,20 @@ def ingest_document(self: Any, document_id: str, generation: int, workspace_id: 
         run(_process(UUID(document_id), generation, workspace_id))
     except DocumentError:
         return
+    except EmbeddingError as exc:
+        if exc.code in {
+            "provider_key_missing",
+            "provider_model_missing",
+            "provider_quota_exhausted",
+            "provider_authentication",
+        }:
+            run(
+                repository().progress(
+                    UUID(document_id), generation, DocumentStatus.FAILED, 100, error_code=exc.code
+                )
+            )
+            return
+        raise
     except Exception as exc:
         # Celery uses exponential retry delay; document FAILED is persisted by the pipeline only
         # for terminal parser errors. Transient failures are re-queued with identical point IDs.
@@ -70,6 +85,7 @@ async def _delete(document_id: UUID, workspace_id: str) -> None:
     client = AsyncQdrantClient(
         host=embedding.qdrant_host,
         port=embedding.qdrant_port,
+        https=embedding.qdrant_https,
         api_key=embedding.qdrant_api_key.get_secret_value()
         if embedding.qdrant_api_key
         else base.qdrant_api_key.get_secret_value(),
@@ -105,6 +121,7 @@ def dispatch_outbox() -> None:
 
 async def _dispatch() -> None:
     repo = repository()
+    await repo.recover_stale_uploads()
     for row in await repo.claim_outbox():
         task = ingest_document.delay(
             str(row["document_id"]), int(row["generation"]), str(row["workspace_id"])

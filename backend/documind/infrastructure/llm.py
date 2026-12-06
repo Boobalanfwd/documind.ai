@@ -37,7 +37,10 @@ class OpenAIProvider(LLMProvider):
     def __init__(self, client: openai.AsyncOpenAI, settings: LLMSettings):
         self.client = client
         self.settings = settings
-        self.model = settings.openai_model
+        self.name = settings.llm_provider
+        self.model = (
+            settings.gemini_model if settings.llm_provider == "gemini" else settings.openai_model
+        )
         self.input_cost_per_million_tokens = settings.llm_input_cost_per_million_tokens
         self.output_cost_per_million_tokens = settings.llm_output_cost_per_million_tokens
 
@@ -75,7 +78,7 @@ class OpenAIProvider(LLMProvider):
                     else openai.omit
                 ),
                 response_format=fmt,
-                store=False,
+                store=False if self.name == "openai" else openai.omit,
             )
             usage = Usage()
             finished = False
@@ -169,10 +172,20 @@ async def open_generator(settings: LLMSettings) -> AsyncIterator[Generator]:
             provider = OllamaProvider(local, settings)
             yield Generator(provider, settings.llm_timeout_seconds, settings.llm_retries)
     else:
-        if not settings.openai_api_key or not settings.openai_api_key.get_secret_value().strip():
+        key = (
+            settings.gemini_api_key
+            if settings.llm_provider == "gemini"
+            else settings.openai_api_key
+        )
+        if not key or not key.get_secret_value().strip():
             raise GenerationError("provider_key_missing")
         async with openai.AsyncOpenAI(
-            api_key=settings.openai_api_key.get_secret_value(),
+            api_key=key.get_secret_value(),
+            base_url=(
+                "https://generativelanguage.googleapis.com/v1beta/openai/"
+                if settings.llm_provider == "gemini"
+                else None
+            ),
             timeout=settings.llm_timeout_seconds,
             max_retries=0,
         ) as cloud:
