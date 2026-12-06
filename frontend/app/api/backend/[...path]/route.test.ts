@@ -34,7 +34,10 @@ describe("server-side API session proxy", () => {
     );
     const request = new NextRequest("http://localhost/api/backend/api/v1/auth/login", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        origin: "http://localhost",
+      },
       body: JSON.stringify({ email: "person@example.com", password: "secret" }),
     });
     const response = await POST(request, {
@@ -115,5 +118,50 @@ describe("server-side API session proxy", () => {
     expect(calls).toHaveLength(3);
     expect(calls[1]).toContain("/auth/refresh");
     expect(response.headers.get("set-cookie")).toContain("dm_access=fresh-access");
+  });
+
+  it("rejects cross-origin state-changing proxy requests before forwarding", async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const response = await POST(
+      new NextRequest("http://localhost/api/backend/api/v1/documents", {
+        method: "POST",
+        headers: { origin: "https://attacker.example" },
+        body: "payload",
+      }),
+      { params: Promise.resolve({ path: ["api", "v1", "documents"] }) },
+    );
+    expect(response.status).toBe(403);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("rejects declared oversized uploads before buffering or forwarding", async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const response = await POST(
+      new NextRequest("http://localhost/api/backend/api/v1/documents", {
+        method: "POST",
+        headers: {
+          origin: "http://localhost",
+          "content-length": String(51 * 1024 * 1024),
+        },
+      }),
+      { params: Promise.resolve({ path: ["api", "v1", "documents"] }) },
+    );
+    expect(response.status).toBe(413);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("turns upstream connection failures into a stable service error", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Promise.reject(new Error("private network detail"))),
+    );
+    const response = await GET(
+      new NextRequest("http://localhost/api/backend/api/v1/documents"),
+      { params: Promise.resolve({ path: ["api", "v1", "documents"] }) },
+    );
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: { code: "backend_unavailable" } });
   });
 });

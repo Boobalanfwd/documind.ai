@@ -8,6 +8,15 @@ const cookieOptions = {
   path: "/",
 };
 
+const securityHeaders = {
+  "Cache-Control": "no-store",
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "no-referrer",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+  "Content-Security-Policy": "frame-ancestors 'none'; base-uri 'none'",
+};
+
 function setTokens(response: NextResponse, payload: Record<string, unknown>) {
   if (typeof payload.access_token === "string") {
     response.cookies.set("dm_access", payload.access_token, {
@@ -23,13 +32,49 @@ function setTokens(response: NextResponse, payload: Record<string, unknown>) {
   }
 }
 
+async function fetchBackend(
+  url: URL,
+  init: RequestInit,
+  timeoutMs = 180_000,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch {
+    throw new Error("backend_unavailable");
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 async function forward(request: NextRequest, params: { path: string[] }) {
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    const origin = request.headers.get("origin");
+    if (origin !== request.nextUrl.origin) {
+      return NextResponse.json(
+        { error: { code: "invalid_origin" } },
+        { status: 403, headers: securityHeaders },
+      );
+    }
+  }
   const cookieStore = await cookies();
   const path =
     params.path[0] === "api" && params.path[1] === "v1"
       ? params.path.slice(2)
       : params.path;
   const endpoint = path.join("/");
+  if (request.method === "POST" && endpoint === "documents") {
+    const declaredLength = Number(request.headers.get("content-length"));
+    const configuredMax =
+      Number(process.env.DOCUMENT_MAX_UPLOAD_BYTES) || 50 * 1024 * 1024;
+    if (Number.isFinite(declaredLength) && declaredLength > configuredMax + 64 * 1024) {
+      return NextResponse.json(
+        { error: { code: "file_size_limit" } },
+        { status: 413, headers: securityHeaders },
+      );
+    }
+  }
   const baseUrl = process.env.API_BASE_URL ?? "http://127.0.0.1:8000";
   const url = new URL(`/api/v1/${endpoint}`, baseUrl);
   url.search = request.nextUrl.search;
@@ -55,12 +100,20 @@ async function forward(request: NextRequest, params: { path: string[] }) {
   const requestHeaders = new Headers(headers);
   if (isRefresh || isLogout) requestHeaders.set("content-type", "application/json");
 
-  let upstream = await fetch(url, {
-    method: request.method,
-    headers: requestHeaders,
-    body: requestBody,
-    cache: "no-store",
-  });
+  let upstream: Response;
+  try {
+    upstream = await fetchBackend(url, {
+      method: request.method,
+      headers: requestHeaders,
+      body: requestBody,
+      cache: "no-store",
+    });
+  } catch {
+    return NextResponse.json(
+      { error: { code: "backend_unavailable" } },
+      { status: 503, headers: securityHeaders },
+    );
+  }
   let rotated: Record<string, unknown> | null = null;
   const authEndpointDoesNotRefresh = [
     "auth/login",
@@ -74,28 +127,48 @@ async function forward(request: NextRequest, params: { path: string[] }) {
     cookieStore.get("dm_refresh") &&
     !authEndpointDoesNotRefresh;
   if (shouldRefresh) {
-    const refreshResponse = await fetch(new URL("/api/v1/auth/refresh", baseUrl), {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ refresh_token: cookieStore.get("dm_refresh")?.value }),
-      cache: "no-store",
-    });
+    let refreshResponse: Response;
+    try {
+      refreshResponse = await fetchBackend(
+        new URL("/api/v1/auth/refresh", baseUrl),
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ refresh_token: cookieStore.get("dm_refresh")?.value }),
+          cache: "no-store",
+        },
+        10_000,
+      );
+    } catch {
+      return NextResponse.json(
+        { error: { code: "backend_unavailable" } },
+        { status: 503, headers: securityHeaders },
+      );
+    }
     if (refreshResponse.ok) {
       const refreshed = (await refreshResponse.json()) as Record<string, unknown>;
       rotated = refreshed;
       requestHeaders.set("authorization", `Bearer ${String(refreshed.access_token)}`);
-      upstream = await fetch(url, {
-        method: request.method,
-        headers: requestHeaders,
-        body: payload,
-        cache: "no-store",
-      });
+      try {
+        upstream = await fetchBackend(url, {
+          method: request.method,
+          headers: requestHeaders,
+          body: payload,
+          cache: "no-store",
+        });
+      } catch {
+        return NextResponse.json(
+          { error: { code: "backend_unavailable" } },
+          { status: 503, headers: securityHeaders },
+        );
+      }
     }
   }
 
   if (isLogout) {
     const response = new NextResponse(null, {
       status: upstream.ok ? upstream.status : 204,
+      headers: securityHeaders,
     });
     response.cookies.set("dm_access", "", { ...cookieOptions, maxAge: 0 });
     response.cookies.set("dm_refresh", "", { ...cookieOptions, maxAge: 0 });
@@ -120,7 +193,7 @@ async function forward(request: NextRequest, params: { path: string[] }) {
             expires_in: result.expires_in,
           }
         : result,
-      { status: upstream.status },
+      { status: upstream.status, headers: securityHeaders },
     );
     if (upstream.ok) setTokens(response, result);
     return response;
@@ -128,6 +201,7 @@ async function forward(request: NextRequest, params: { path: string[] }) {
   const response = new NextResponse(upstream.body, {
     status: upstream.status,
     headers: {
+      ...securityHeaders,
       "content-type": upstream.headers.get("content-type") ?? "application/json",
       ...(upstream.headers.get("content-disposition")
         ? { "content-disposition": upstream.headers.get("content-disposition")! }

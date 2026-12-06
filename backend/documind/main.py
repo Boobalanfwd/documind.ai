@@ -8,8 +8,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from documind.infrastructure.llm import open_generator
 from documind.infrastructure.object_storage import S3ObjectStorage
 from documind.infrastructure.probes import open_probes
+from documind.infrastructure.rate_limiter import close_rate_limiter
 from documind.infrastructure.runtime import repository
-from documind.infrastructure.settings import AuthSettings, LLMSettings, Settings
+from documind.infrastructure.settings import AuthSettings, DocumentSettings, LLMSettings, Settings
 from documind.presentation.advanced_rag import router as advanced_rag_router
 from documind.presentation.auth import router as auth_router
 from documind.presentation.conversations import feedback_router
@@ -27,12 +28,16 @@ def create_app() -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         settings = Settings()
         AuthSettings().validate_production_secret()
+        DocumentSettings()
         async with open_probes(settings) as probes:
             await repository().migrate()
             await S3ObjectStorage.from_env().ensure_bucket()
             app.state.probes = probes
             app.state.timeout = settings.probe_timeout_seconds
-            yield
+            try:
+                yield
+            finally:
+                await close_rate_limiter()
 
     auth_settings = AuthSettings()
     app = FastAPI(

@@ -15,6 +15,10 @@ jobs:
         with:
           version: "0.12.3"
       - run: make setup check test build
+      - name: Dependency vulnerability audit
+        run: |
+          cd backend && uv audit --locked
+          cd ../frontend && npm audit --audit-level=high
       - run: make infra
       - run: npx playwright install --with-deps chromium
         working-directory: frontend

@@ -113,7 +113,12 @@ class DocumentSettings(BaseSettings):
     document_bucket: str = "documind-documents"
     app_env: Literal["development", "test", "production"] = "development"
     document_max_upload_bytes: int = Field(default=50 * 1024 * 1024, ge=1)
+    malware_scan_enabled: bool = False
+    malware_scan_host: str = "127.0.0.1"
+    malware_scan_port: int = Field(default=3310, ge=1, le=65535)
+    malware_scan_timeout_seconds: float = Field(default=10, gt=0, le=120)
     document_max_pdf_pages: int = Field(default=1000, ge=1)
+    document_max_image_pixels: int = Field(default=40_000_000, ge=1, le=100_000_000)
     document_chunk_size_tokens: int = Field(default=512, ge=1, le=4096)
     document_chunk_overlap_tokens: int = Field(default=64, ge=0, le=1024)
     celery_broker_url: str = "redis://127.0.0.1:16379/1"
@@ -123,6 +128,12 @@ class DocumentSettings(BaseSettings):
     def validate_document_overlap(self) -> "DocumentSettings":
         if self.document_chunk_overlap_tokens >= self.document_chunk_size_tokens:
             raise ValueError("chunk overlap must be smaller than chunk size")
+        return self
+
+    @model_validator(mode="after")
+    def validate_malware_scan(self) -> "DocumentSettings":
+        if self.app_env == "production" and not self.malware_scan_enabled:
+            raise ValueError("production_malware_scanning_required")
         return self
 
 
@@ -135,6 +146,9 @@ class AuthSettings(BaseSettings):
     auth_access_token_minutes: int = Field(default=15, ge=5, le=60)
     auth_refresh_token_days: int = Field(default=30, ge=1, le=90)
     auth_rate_limit_per_minute: int = Field(default=60, ge=1, le=1000)
+    api_rate_limit_per_minute: int = Field(default=120, ge=1, le=5000)
+    upload_rate_limit_per_minute: int = Field(default=10, ge=1, le=500)
+    rag_rate_limit_per_minute: int = Field(default=30, ge=1, le=1000)
     cors_allowed_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
 
     def validate_production_secret(self) -> None:

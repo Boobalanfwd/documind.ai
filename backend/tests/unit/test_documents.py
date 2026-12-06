@@ -15,6 +15,7 @@ from documind.application.documents import (
     RecursiveTextChunker,
     StructureAwareChunker,
     XLSXParser,
+    validate_declared_media_type,
     validate_upload,
 )
 
@@ -40,6 +41,9 @@ def test_upload_validation_checks_extension_signature_size_and_checksum() -> Non
         validate_upload(b"\xff\x00", "notes.txt", max_bytes=100)
     with pytest.raises(DocumentError, match="file_size_limit"):
         validate_upload(content, "notes.txt", max_bytes=2)
+    validate_declared_media_type(".txt", "text/plain; charset=utf-8")
+    with pytest.raises(DocumentError, match="declared_media_type_mismatch"):
+        validate_declared_media_type(".txt", "application/pdf")
 
 
 def test_plain_text_and_markdown_preserve_line_and_heading_metadata() -> None:
@@ -68,6 +72,14 @@ def test_xlsx_signature_requires_workbook_part() -> None:
     assert upload.extension == ".xlsx"
     with pytest.raises(DocumentError, match="file_signature_mismatch"):
         validate_upload(b"not-a-zip", "book.xlsx", max_bytes=1000)
+
+
+def test_office_zip_expansion_ratio_is_bounded() -> None:
+    buffer = BytesIO()
+    with ZipFile(buffer, "w", ZIP_DEFLATED) as archive:
+        archive.writestr("xl/workbook.xml", "A" * 100_000)
+    with pytest.raises(DocumentError, match="file_signature_mismatch"):
+        validate_upload(buffer.getvalue(), "book.xlsx", max_bytes=200_000)
 
 
 def test_xlsx_parser_keeps_sheet_and_row_locations() -> None:

@@ -123,6 +123,7 @@ async def _with_vector_client(
             storage,
             search,
             max_pdf_pages=docs.document_max_pdf_pages,
+            max_image_pixels=docs.document_max_image_pixels,
             chunk_size=docs.document_chunk_size_tokens,
             overlap=docs.document_chunk_overlap_tokens,
             tokenizer_model=rag.rag_chunk_tokenizer_model,

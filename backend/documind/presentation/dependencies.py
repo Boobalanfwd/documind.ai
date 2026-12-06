@@ -31,7 +31,7 @@ async def current_user(
     user = await application_repository().user_by_id(principal.user_id)
     if user is None or not user["is_active"]:
         raise HTTPException(status_code=401, detail="user_inactive")
-    await enforce_rate_limit(f"user:{principal.user_id}")
+    await enforce_rate_limit(f"user:{principal.user_id}", AuthSettings().api_rate_limit_per_minute)
     return user
 
 

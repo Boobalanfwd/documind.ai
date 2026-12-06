@@ -29,6 +29,9 @@ def test_health_failure_and_error_contracts(capfd):
         ) as client:
             live = await client.get("/api/v1/health/live")
             assert live.json() == {"status": "alive"}
+            assert live.headers["X-Content-Type-Options"] == "nosniff"
+            assert live.headers["X-Frame-Options"] == "DENY"
+            assert live.headers["Cache-Control"] == "no-store"
             ok.assert_not_awaited()
             assert (await client.get("/api/v1/health/ready")).json() == {
                 "status": "ready",

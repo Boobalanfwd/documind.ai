@@ -53,7 +53,7 @@ class TokenPair(BaseModel):
 
 async def _throttle(request: Request, action: str) -> None:
     host = request.client.host if request.client else "unknown"
-    await enforce_rate_limit(f"auth:{action}:{host}")
+    await enforce_rate_limit(f"auth:{action}:{host}", AuthSettings().auth_rate_limit_per_minute)
 
 
 def _email(value: str) -> str:

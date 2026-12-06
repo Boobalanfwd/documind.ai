@@ -18,8 +18,14 @@ from documind.application.llm import Message
 from documind.application.observability import collect_request_metrics
 from documind.application.rag import RAGError
 from documind.infrastructure.rag import open_advanced_rag
+from documind.infrastructure.rate_limiter import enforce_rate_limit
 from documind.infrastructure.runtime import application_repository, repository
-from documind.infrastructure.settings import EmbeddingSettings, LLMSettings, RAGSettings
+from documind.infrastructure.settings import (
+    AuthSettings,
+    EmbeddingSettings,
+    LLMSettings,
+    RAGSettings,
+)
 from documind.presentation.dependencies import current_user, workspace_context
 
 router = APIRouter(prefix="/api/v1/rag", tags=["rag"])
@@ -161,6 +167,7 @@ async def answer_question(
     user: dict[str, Any] = Depends(current_user),
     workspace_id: str = Depends(workspace_context),
 ) -> dict[str, Any]:
+    await enforce_rate_limit(f"rag:{user['id']}", AuthSettings().rag_rate_limit_per_minute)
     history = [Message(turn.role, turn.content) for turn in request.history]
     return await answer_in_workspace(
         request.question,
@@ -180,6 +187,7 @@ async def stream_answer(
 ) -> StreamingResponse:
     """SSE returns only the fully validated answer; no raw model token is streamed."""
 
+    await enforce_rate_limit(f"rag:{user['id']}", AuthSettings().rag_rate_limit_per_minute)
     result = await answer_in_workspace(
         request.question,
         request.document_ids,

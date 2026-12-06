@@ -3,7 +3,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 
 from documind.main import create_app
-from documind.presentation import advanced_rag, usage
+from documind.presentation import advanced_rag, documents, usage
 
 
 def test_openapi_lists_phase_eight_routes_and_http_bearer_security():
@@ -39,6 +39,28 @@ def test_rag_rejects_document_outside_selected_workspace_before_search(monkeypat
         assert exc.detail == "document_not_found"
     else:
         raise AssertionError("unauthorized document was accepted")
+
+
+def test_document_object_lookup_is_scoped_to_workspace(monkeypatch):
+    document_id = uuid4()
+
+    class ScopedDocuments:
+        async def get(self, document_id, workspace_id):
+            assert document_id == expected_document_id
+            assert workspace_id == "workspace-attacker"
+            return None
+
+    expected_document_id = document_id
+    monkeypatch.setattr(documents, "repository", lambda: ScopedDocuments())
+    try:
+        import asyncio
+
+        asyncio.run(documents.get_document(document_id, "workspace-attacker"))
+    except HTTPException as exc:
+        assert exc.status_code == 404
+        assert exc.detail == "document_not_found"
+    else:
+        raise AssertionError("cross-workspace document lookup returned a record")
 
 
 def test_usage_aggregates_require_workspace_membership(monkeypatch):

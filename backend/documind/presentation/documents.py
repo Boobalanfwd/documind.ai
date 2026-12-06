@@ -13,11 +13,18 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import Response, StreamingResponse
 
-from documind.application.documents import DocumentError, DocumentStatus, validate_upload
+from documind.application.documents import (
+    DocumentError,
+    DocumentStatus,
+    validate_declared_media_type,
+    validate_upload,
+)
 from documind.infrastructure.ingestion_tasks import delete_document, ingest_document
+from documind.infrastructure.malware_scanner import MalwareScanError, scan_upload
 from documind.infrastructure.object_storage import S3ObjectStorage
+from documind.infrastructure.rate_limiter import enforce_rate_limit
 from documind.infrastructure.runtime import application_repository, repository
-from documind.infrastructure.settings import DocumentSettings
+from documind.infrastructure.settings import AuthSettings, DocumentSettings
 from documind.presentation.dependencies import current_user, workspace_context
 
 router = APIRouter(prefix="/api/v1/documents", tags=["documents"])
@@ -37,18 +44,32 @@ async def upload_document(
     user: dict[str, Any] = Depends(current_user),
     workspace_id: str = Depends(workspace_context),
 ) -> dict[str, Any]:
+    await enforce_rate_limit(f"upload:{user['id']}", AuthSettings().upload_rate_limit_per_minute)
     settings = DocumentSettings()
     content = await file.read(settings.document_max_upload_bytes + 1)
     try:
         validated = validate_upload(
             content, file.filename or "", max_bytes=settings.document_max_upload_bytes
         )
+        validate_declared_media_type(validated.extension, file.content_type)
     except DocumentError as exc:
         raise HTTPException(
             status_code=415
-            if exc.code in {"unsupported_file_type", "file_signature_mismatch"}
+            if exc.code
+            in {
+                "unsupported_file_type",
+                "file_signature_mismatch",
+                "declared_media_type_mismatch",
+            }
             else 413,
             detail=exc.code,
+        ) from None
+    try:
+        await scan_upload(content, settings)
+    except MalwareScanError as exc:
+        raise HTTPException(
+            status_code=422 if str(exc) == "malware_detected" else 503,
+            detail=str(exc),
         ) from None
     repo = repository()
     doc_id = uuid4()

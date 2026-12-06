@@ -31,6 +31,7 @@ class IngestionPipeline:
         search: SemanticSearch,
         *,
         max_pdf_pages: int = 1000,
+        max_image_pixels: int = 40_000_000,
         chunk_size: int = 512,
         overlap: int = 64,
         tokenizer_model: str = "text-embedding-3-small",
@@ -42,7 +43,9 @@ class IngestionPipeline:
         self.repository, self.storage, self.search = repository, storage, search
         self.advanced_search = advanced_search
         self.vectors: VectorStore = search.vectors
-        self.parsers = ParserRegistry()
+        self.parsers = ParserRegistry(
+            max_pdf_pages=max_pdf_pages, max_image_pixels=max_image_pixels
+        )
         self.max_pdf_pages = max_pdf_pages
         if encoding is None:
             try:

@@ -73,6 +73,23 @@ SUPPORTED_MEDIA_TYPES = {
     ".webp": "image/webp",
 }
 
+_MEDIA_TYPE_ALIASES = {
+    ".csv": {"application/vnd.ms-excel"},
+    ".md": {"text/plain"},
+    ".markdown": {"text/plain"},
+}
+
+
+def validate_declared_media_type(extension: str, declared: str | None) -> None:
+    """Check a client's MIME claim while treating signatures as the source of truth."""
+    if not declared or declared.split(";", 1)[0].strip().lower() == "application/octet-stream":
+        return
+    received = declared.split(";", 1)[0].strip().lower()
+    expected = SUPPORTED_MEDIA_TYPES[extension]
+    accepted = {expected, *_MEDIA_TYPE_ALIASES.get(extension, set())}
+    if received not in accepted:
+        raise DocumentError("declared_media_type_mismatch")
+
 
 @dataclass(frozen=True)
 class ValidatedUpload:
@@ -103,10 +120,18 @@ def validate_upload(content: bytes, filename: str, *, max_bytes: int) -> Validat
         try:
             with zipfile.ZipFile(io.BytesIO(content)) as archive:
                 names = set(archive.namelist())
+                entries = archive.infolist()
+                expanded_size = sum(item.file_size for item in entries)
                 valid = (
                     expected in names
                     and len(names) <= 20_000
-                    and sum(item.file_size for item in archive.infolist()) <= 500 * 1024 * 1024
+                    and expanded_size <= 200 * 1024 * 1024
+                    and all(item.file_size <= 64 * 1024 * 1024 for item in entries)
+                    and all(
+                        item.file_size == 0
+                        or (item.compress_size > 0 and item.file_size <= item.compress_size * 200)
+                        for item in entries
+                    )
                 )
         except (zipfile.BadZipFile, OSError):
             valid = False
@@ -327,8 +352,19 @@ class DoclingParser(DocumentParser):
 
 
 class ParserRegistry:
-    def __init__(self, parsers: tuple[DocumentParser, ...] | None = None):
-        self.parsers = parsers or (PlainTextParser(), CSVParser(), XLSXParser(), DoclingParser())
+    def __init__(
+        self,
+        parsers: tuple[DocumentParser, ...] | None = None,
+        *,
+        max_pdf_pages: int = 1000,
+        max_image_pixels: int = 40_000_000,
+    ):
+        self.parsers = parsers or (
+            PlainTextParser(),
+            CSVParser(),
+            XLSXParser(),
+            DoclingParser(max_pages=max_pdf_pages, max_image_pixels=max_image_pixels),
+        )
 
     def parse(self, content: bytes, filename: str) -> ParsedDocument:
         extension = Path(filename).suffix.lower()
