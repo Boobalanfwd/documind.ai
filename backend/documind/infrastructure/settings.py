@@ -1,6 +1,8 @@
 from pathlib import Path
 from typing import Literal
+from urllib.parse import quote, urlsplit
 
+from psycopg.conninfo import make_conninfo
 from pydantic import AnyHttpUrl, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -11,16 +13,53 @@ class Settings(BaseSettings):
         extra="ignore",
         hide_input_in_errors=True,
     )
-    postgres_user: str
-    postgres_db: str
-    postgres_password: SecretStr = Field(min_length=1)
-    redis_password: SecretStr = Field(min_length=1)
+    database_url: SecretStr | None = None
+    redis_url: SecretStr | None = None
+    qdrant_url: AnyHttpUrl | None = None
+    postgres_user: str | None = None
+    postgres_db: str | None = None
+    postgres_password: SecretStr | None = Field(default=None, min_length=1)
+    redis_password: SecretStr | None = Field(default=None, min_length=1)
     qdrant_api_key: SecretStr = Field(min_length=1)
-    postgres_port: int = Field(ge=1, le=65535)
-    redis_port: int = Field(ge=1, le=65535)
-    qdrant_port: int = Field(ge=1, le=65535)
-    minio_port: int = Field(ge=1, le=65535)
+    postgres_port: int = Field(default=15432, ge=1, le=65535)
+    redis_port: int = Field(default=16379, ge=1, le=65535)
+    qdrant_port: int = Field(default=16333, ge=1, le=65535)
+    minio_port: int = Field(default=19000, ge=1, le=65535)
     probe_timeout_seconds: float = Field(default=3, gt=0, le=10)
+
+    @model_validator(mode="after")
+    def validate_connections(self) -> "Settings":
+        if self.database_url is None and not all(
+            (self.postgres_user, self.postgres_db, self.postgres_password)
+        ):
+            raise ValueError("set DATABASE_URL or the local POSTGRES_* credentials")
+        if self.redis_url is None:
+            if not self.redis_password:
+                raise ValueError("set REDIS_URL or the local REDIS_PASSWORD")
+        else:
+            parsed = urlsplit(self.redis_url.get_secret_value())
+            if parsed.scheme not in {"redis", "rediss"} or not parsed.hostname:
+                raise ValueError("REDIS_URL must use redis:// or rediss://")
+        return self
+
+    def postgres_conninfo(self) -> str:
+        if self.database_url is not None:
+            return self.database_url.get_secret_value()
+        assert self.postgres_password is not None
+        return make_conninfo(
+            host="127.0.0.1",
+            port=self.postgres_port,
+            dbname=self.postgres_db,
+            user=self.postgres_user,
+            password=self.postgres_password.get_secret_value(),
+        )
+
+    def redis_connection_url(self, local_database: int) -> str:
+        if self.redis_url is not None:
+            return self.redis_url.get_secret_value()
+        assert self.redis_password is not None
+        password = quote(self.redis_password.get_secret_value(), safe="")
+        return f"redis://:{password}@127.0.0.1:{self.redis_port}/{local_database}"
 
 
 class LLMSettings(BaseSettings):
@@ -58,6 +97,7 @@ class EmbeddingSettings(BaseSettings):
     embedding_model: str = Field(default="text-embedding-3-small", min_length=1)
     embedding_dimensions: int = Field(default=1536, ge=1)
     local_embedding_model: str = Field(default="minishlab/potion-base-8M", min_length=1)
+    qdrant_url: AnyHttpUrl | None = None
     qdrant_host: str = "127.0.0.1"
     qdrant_port: int = Field(default=16333, ge=1, le=65535)
     qdrant_https: bool = False
@@ -117,6 +157,8 @@ class DocumentSettings(BaseSettings):
     minio_root_user: str = "documind-local"
     minio_root_password: SecretStr = Field(default=SecretStr("local-only-change-me"), min_length=1)
     object_endpoint: str = "http://127.0.0.1:19000"
+    object_access_key_id: SecretStr | None = Field(default=None, min_length=1)
+    object_secret_access_key: SecretStr | None = Field(default=None, min_length=1)
     object_region: str = "us-east-1"
     document_bucket: str = "documind-documents"
     app_env: Literal["development", "test", "production"] = "development"
@@ -129,8 +171,14 @@ class DocumentSettings(BaseSettings):
     document_max_image_pixels: int = Field(default=40_000_000, ge=1, le=100_000_000)
     document_chunk_size_tokens: int = Field(default=512, ge=1, le=4096)
     document_chunk_overlap_tokens: int = Field(default=64, ge=0, le=1024)
-    celery_broker_url: str = "redis://127.0.0.1:16379/1"
-    celery_result_backend: str = "redis://127.0.0.1:16379/2"
+    celery_broker_url: str | None = None
+    celery_result_backend: str | None = None
+
+    @model_validator(mode="after")
+    def validate_object_credentials(self) -> "DocumentSettings":
+        if (self.object_access_key_id is None) != (self.object_secret_access_key is None):
+            raise ValueError("set both OBJECT_ACCESS_KEY_ID and OBJECT_SECRET_ACCESS_KEY")
+        return self
 
     @model_validator(mode="after")
     def validate_document_overlap(self) -> "DocumentSettings":

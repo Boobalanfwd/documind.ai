@@ -31,8 +31,7 @@ async def close_rate_limiter() -> None:
 
 async def enforce_rate_limit(key: str, limit: int | None = None) -> None:
     base, auth = Settings(), AuthSettings()
-    password = base.redis_password.get_secret_value()
-    client = _redis_client(f"redis://:{password}@127.0.0.1:{base.redis_port}/3")
+    client = _redis_client(base.redis_connection_url(3))
     try:
         count = await client.incr(f"documind:rate:{key}")
         if count == 1:

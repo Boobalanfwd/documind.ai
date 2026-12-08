@@ -83,8 +83,9 @@ async def _delete(document_id: UUID, workspace_id: str) -> None:
         raise ValueError("background_workspace_scope_mismatch")
     base, embedding, rag = Settings(), EmbeddingSettings(), RAGSettings()
     client = AsyncQdrantClient(
-        host=embedding.qdrant_host,
-        port=embedding.qdrant_port,
+        url=str(embedding.qdrant_url) if embedding.qdrant_url else None,
+        host=None if embedding.qdrant_url else embedding.qdrant_host,
+        port=None if embedding.qdrant_url else embedding.qdrant_port,
         https=embedding.qdrant_https,
         api_key=embedding.qdrant_api_key.get_secret_value()
         if embedding.qdrant_api_key

@@ -11,10 +11,9 @@ from uuid import UUID
 
 import psycopg
 from alembic.config import Config
-from psycopg.conninfo import conninfo_to_dict
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
-from sqlalchemy import URL, create_engine
+from sqlalchemy import create_engine
 
 from alembic import command
 from documind.application.documents import DocumentStatus
@@ -28,22 +27,11 @@ class DocumentRepository:
         await asyncio.to_thread(self._migrate_sync)
 
     def _migrate_sync(self) -> None:
-        settings = conninfo_to_dict(self.conninfo)
-
-        def setting(name: str) -> str | None:
-            value = settings.get(name)
-            return str(value) if value is not None else None
-
-        port = setting("port")
-        url = URL.create(
-            "postgresql+psycopg",
-            username=setting("user"),
-            password=setting("password"),
-            host=setting("host"),
-            port=int(port) if port is not None else None,
-            database=setting("dbname"),
+        engine = create_engine(
+            "postgresql+psycopg://",
+            creator=lambda: psycopg.connect(self.conninfo),
+            pool_pre_ping=True,
         )
-        engine = create_engine(url, pool_pre_ping=True)
         config = Config(str(Path(__file__).resolve().parents[2] / "alembic.ini"))
         try:
             with engine.connect() as connection:

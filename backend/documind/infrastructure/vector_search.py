@@ -58,8 +58,9 @@ async def _open_store(
     settings: EmbeddingSettings, provider: EmbeddingProvider
 ) -> AsyncIterator[SemanticSearch]:
     client = AsyncQdrantClient(
-        host=settings.qdrant_host,
-        port=settings.qdrant_port,
+        url=str(settings.qdrant_url) if settings.qdrant_url else None,
+        host=None if settings.qdrant_url else settings.qdrant_host,
+        port=None if settings.qdrant_url else settings.qdrant_port,
         https=settings.qdrant_https,
         api_key=settings.qdrant_api_key.get_secret_value() if settings.qdrant_api_key else None,
         timeout=int(settings.embedding_timeout_seconds),

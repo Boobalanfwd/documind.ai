@@ -4,7 +4,6 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import openai
-from psycopg.conninfo import make_conninfo
 from qdrant_client import AsyncQdrantClient
 
 from documind.application.embeddings import EmbeddingError, EmbeddingProvider
@@ -24,29 +23,11 @@ from documind.infrastructure.vectors import QdrantVectorStore
 
 
 def repository() -> DocumentRepository:
-    base = Settings()
-    return DocumentRepository(
-        make_conninfo(
-            host="127.0.0.1",
-            port=base.postgres_port,
-            dbname=base.postgres_db,
-            user=base.postgres_user,
-            password=base.postgres_password.get_secret_value(),
-        )
-    )
+    return DocumentRepository(Settings().postgres_conninfo())
 
 
 def application_repository() -> ApplicationRepository:
-    base = Settings()
-    return ApplicationRepository(
-        make_conninfo(
-            host="127.0.0.1",
-            port=base.postgres_port,
-            dbname=base.postgres_db,
-            user=base.postgres_user,
-            password=base.postgres_password.get_secret_value(),
-        )
-    )
+    return ApplicationRepository(Settings().postgres_conninfo())
 
 
 @asynccontextmanager
@@ -102,8 +83,9 @@ async def _with_vector_client(
     storage: S3ObjectStorage,
 ) -> AsyncIterator[IngestionPipeline]:
     client = AsyncQdrantClient(
-        host=embedding.qdrant_host,
-        port=embedding.qdrant_port,
+        url=str(embedding.qdrant_url) if embedding.qdrant_url else None,
+        host=None if embedding.qdrant_url else embedding.qdrant_host,
+        port=None if embedding.qdrant_url else embedding.qdrant_port,
         https=embedding.qdrant_https,
         api_key=embedding.qdrant_api_key.get_secret_value()
         if embedding.qdrant_api_key
