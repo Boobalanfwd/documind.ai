@@ -174,6 +174,9 @@ test("signed-in user uploads a file, tracks indexing, asks a question and opens 
   await page.getByRole("button", { name: "Copy" }).click();
   await expect(page.getByText("Copied", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Helpful answer", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Helpful answer", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: /Expense policy\.pdf · page 4/ }).click();
   await expect(page.getByText("Source evidence")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Expense policy.pdf" })).toBeVisible();
@@ -215,6 +218,12 @@ test("workspace chat adapts to a narrow mobile viewport", async ({ page, context
   await page.goto("/workspace/chat");
   await expect(page.getByRole("heading", { name: "AI workspace" })).toBeVisible();
   await expect(page.getByRole("link", { name: "AI workspace" })).toBeVisible();
+  const sidebarToggle = page.getByRole("button", { name: "Chats and sources" });
+  await expect(sidebarToggle).toHaveAttribute("aria-expanded", "false");
+  await sidebarToggle.click();
+  await expect(page.getByRole("heading", { name: "Conversation history" })).toBeVisible();
+  await sidebarToggle.click();
+  await expect(page.getByRole("heading", { name: "Conversation history" })).toBeHidden();
   const hasHorizontalOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth > window.innerWidth,
   );

@@ -5,7 +5,7 @@ import httpx
 import ollama
 import openai
 from openai.types.chat import ChatCompletionMessageParam
-from openai.types.chat.completion_create_params import ResponseFormat
+from openai.types.chat.completion_create_params import CompletionCreateParamsBase, ResponseFormat
 from pydantic import BaseModel
 
 from documind.application.llm import (
@@ -66,20 +66,39 @@ class OpenAIProvider(LLMProvider):
                 },
             }
         try:
-            stream = await self.client.chat.completions.create(
+            params = CompletionCreateParamsBase(
                 model=self.model,
                 messages=history,
-                stream=True,
-                stream_options={"include_usage": True},
                 max_completion_tokens=self.settings.llm_max_output_tokens,
-                temperature=(
-                    self.settings.llm_temperature
-                    if self.settings.llm_temperature is not None
-                    else openai.omit
-                ),
                 response_format=fmt,
-                store=False if self.name == "openai" else openai.omit,
             )
+            if self.settings.llm_temperature is not None:
+                params["temperature"] = self.settings.llm_temperature
+            if self.name == "openai":
+                params["store"] = False
+            if schema and self.name == "gemini":
+                # The compatibility stream can omit finish_reason for structured output.
+                if self.model == "gemini-2.5-flash":
+                    params["reasoning_effort"] = "none"
+                result = await self.client.chat.completions.create(**params, stream=False)
+                usage = Usage(
+                    input_tokens=result.usage.prompt_tokens if result.usage else None,
+                    output_tokens=result.usage.completion_tokens if result.usage else None,
+                )
+                if not result.choices:
+                    yield Completion(usage, False)
+                    return
+                final_choice = result.choices[0]
+                refused = (
+                    bool(final_choice.message.refusal)
+                    or final_choice.finish_reason == "content_filter"
+                )
+                if final_choice.message.content and not refused:
+                    yield final_choice.message.content
+                yield Completion(usage, final_choice.finish_reason == "stop", refused)
+                return
+            params["stream_options"] = {"include_usage": True}
+            stream = await self.client.chat.completions.create(**params, stream=True)
             usage = Usage()
             finished = False
             refused = False

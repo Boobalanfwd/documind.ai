@@ -20,7 +20,7 @@ from documind.application.advanced_retrieval import (
     RetrievalStrategy,
     ensure_scope,
 )
-from documind.application.llm import Message
+from documind.application.llm import GenerationError, Message
 from documind.application.reranking import Reranker
 from documind.application.vectors import SearchResult
 
@@ -168,12 +168,17 @@ def test_advanced_limits_are_tunable_and_validated() -> None:
         AdvancedRAGConfig(candidate_limit=4, context_top_k=5)
 
 
-def test_conversational_advanced_rag_rewrites_and_reranks_multiple_authorized_documents() -> None:
+@pytest.mark.parametrize("rewrite_unavailable", [False, True])
+def test_conversational_advanced_rag_rewrites_and_reranks_multiple_authorized_documents(
+    rewrite_unavailable: bool,
+) -> None:
     class Rewriter(QueryRewriter):
         seen_history: Sequence[Message] = ()
 
         async def rewrite(self, question: str, history: Sequence[Message]) -> list[str]:
             self.seen_history = history
+            if rewrite_unavailable:
+                raise GenerationError("provider_unavailable", retryable=True)
             return ["expense report submission deadline", "travel form due date"]
 
     class QueryStrategy(RetrievalStrategy):
@@ -239,7 +244,16 @@ def test_conversational_advanced_rag_rewrites_and_reranks_multiple_authorized_do
         response = await engine.answer("What is the deadline for it?", scope=scope, history=history)
         assert response == "grounded response"
         assert rewriter.seen_history == history
-        assert strategy.queries == ["expense report submission deadline", "travel form due date"]
+        if rewrite_unavailable:
+            assert strategy.queries == [
+                "We were discussing travel expenses.\nWhat is the deadline for it?",
+                "What is the deadline for it?",
+            ]
+        else:
+            assert strategy.queries == [
+                "expense report submission deadline",
+                "travel form due date",
+            ]
         assert {item.metadata["document_id"] for item in baseline.received} == {"doc-a", "doc-b"}
 
     asyncio.run(run())

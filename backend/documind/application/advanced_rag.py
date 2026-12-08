@@ -17,7 +17,7 @@ from documind.application.advanced_retrieval import (
     RetrievalStrategy,
     ensure_scope,
 )
-from documind.application.llm import Message
+from documind.application.llm import GenerationError, Message
 from documind.application.observability import measure_stage
 from documind.application.rag import RAGEngine, RAGResponse
 from documind.application.reranking import Reranker
@@ -175,14 +175,21 @@ class AdvancedRAGEngine:
         if not question.strip():
             raise ValueError("invalid_question")
         history = self.history_selector.select(history)
+        queries = [question]
         if self.query_rewriter and history:
-            queries = await self.query_rewriter.rewrite(question, history)
-            queries = list(dict.fromkeys(query.strip() for query in queries if query.strip()))
-            queries = queries[: self.config.query_variants]
-            if not queries:
-                queries = [question]
-        else:
-            queries = [question]
+            try:
+                rewritten = await self.query_rewriter.rewrite(question, history)
+            except GenerationError as exc:
+                if not exc.retryable and exc.code != "provider_timeout":
+                    raise
+                # Preserve follow-up context when optional rewriting is unavailable.
+                previous_question = next(
+                    (message.content for message in reversed(history) if message.role == "user"),
+                    "",
+                )
+                rewritten = [f"{previous_question}\n{question}".strip(), question]
+            cleaned = dict.fromkeys(query.strip() for query in rewritten if query.strip())
+            queries = list(cleaned)[: self.config.query_variants] or queries
         with measure_stage(
             "retrieval",
             {"candidate_limit": self.config.candidate_limit, "query_count": len(queries)},

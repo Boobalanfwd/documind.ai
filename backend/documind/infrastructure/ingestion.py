@@ -128,9 +128,19 @@ class IngestionPipeline:
             if not indexed:
                 await self._cleanup_generation(document_id, generation)
                 return
-            await self.search.index(documents)
-            if self.advanced_search:
-                await self.advanced_search.index(self._child_documents(chunks, documents))
+            if self.advanced_search is None:
+                await self.search.index(documents)
+            else:
+                child_documents = self._child_documents(chunks, documents)
+                # Let both writes finish before failure handling deletes this generation.
+                results = await asyncio.gather(
+                    self.search.index(documents),
+                    self.advanced_search.index(child_documents),
+                    return_exceptions=True,
+                )
+                for result in results:
+                    if isinstance(result, BaseException):
+                        raise result
             metadata_by_chunk = {identifier: metadata for identifier, _, metadata in documents}
             await self.repository.store_indexed_chunks(
                 row,

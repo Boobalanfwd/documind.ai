@@ -151,21 +151,32 @@ export async function streamAnswer(
     const { done, value } = await reader.read();
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
-    const events = buffer.split("\n\n");
+    const events = buffer.split(/\r?\n\r?\n/);
     buffer = events.pop() ?? "";
     for (const event of events) {
       const data = event
         .split("\n")
         .find((line) => line.startsWith("data: "))
         ?.slice(6);
-      if (data) onAnswer(JSON.parse(data) as Answer);
+      if (data && /^event: answer\r?\n/.test(event)) {
+        onAnswer(JSON.parse(data) as Answer);
+        await reader.cancel().catch(() => undefined);
+        return;
+      }
     }
   }
+  throw new Error("answer_stream_interrupted");
 }
 
 export function errorMessage(error: unknown): string {
   const code = error instanceof Error ? error.message : "unknown_error";
   const messages: Record<string, string> = {
+    answer_stream_interrupted:
+      "The connection ended before an answer arrived. Check the chat before sending your question again.",
+    incomplete_response:
+      "The AI provider stopped before completing the answer. Try a more focused question.",
+    provider_unavailable: "The AI provider is temporarily unavailable. Please try again shortly.",
+    provider_timeout: "The AI provider took too long to respond. Please try again.",
     authentication_required: "Please sign in to continue.",
     provider_quota_exhausted:
       "Processing is blocked because the embedding API has no remaining credits. Restore API credits, then retry this document.",

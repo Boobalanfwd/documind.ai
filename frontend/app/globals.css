@@ -3485,11 +3485,30 @@ body {
 .chat-split {
   position: relative;
   width: min(100%, 1280px);
-  height: min(880px, calc(100vh - 190px));
-  min-height: 620px;
+  height: clamp(480px, calc(100dvh - 190px), 880px);
   grid-template-columns: 280px minmax(0, 1fr);
   margin-inline: auto;
   background: var(--surface);
+}
+.chat-sidebar-toggle {
+  display: none;
+}
+.chat-panel {
+  min-height: 0;
+}
+.answer-content,
+.user-bubble,
+.evidence-card p {
+  overflow-wrap: anywhere;
+}
+.chat-composer:focus-within {
+  border-color: var(--brand);
+}
+.answer-actions button[aria-pressed="true"] {
+  color: var(--brand);
+}
+.answer-actions button:disabled {
+  opacity: 0.5;
 }
 .chat-history {
   border-right: 1px solid var(--line);
@@ -3620,8 +3639,25 @@ body {
     min-height: 0;
     grid-template-columns: 1fr;
   }
+  .chat-sidebar-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 44px;
+    padding: 8px 16px;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--text);
+    text-align: left;
+  }
   .chat-history {
+    display: none;
     max-height: none;
+  }
+  .chat-history.chat-history-open {
+    display: flex;
   }
   .history-list {
     max-height: 135px;
@@ -3630,7 +3666,15 @@ body {
     max-height: 120px;
   }
   .chat-panel {
-    min-height: 620px;
+    height: clamp(360px, calc(100dvh - 210px), 620px);
+    min-height: 0;
+  }
+  .conversation-topline {
+    min-height: 48px;
+    padding-inline: 12px;
+  }
+  .conversation-id {
+    display: none;
   }
   .message-list {
     padding: 28px 20px;
@@ -3639,6 +3683,11 @@ body {
     width: calc(100% - 32px);
   }
   .chat-split.with-source-preview .source-preview {
-    width: 100%;
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    width: auto;
+    height: auto;
+    border: 0;
   }
 }

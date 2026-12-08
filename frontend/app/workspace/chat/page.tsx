@@ -30,6 +30,7 @@ import { Button } from "@/components/ui/button";
 import { AnswerStatusBanner } from "@/components/chat/answer-status";
 import { useAuth } from "@/features/auth/auth-provider";
 import { usePdfPreview } from "@/features/documents/use-pdf-preview";
+import Link from "next/link";
 import {
   api,
   errorMessage,
@@ -40,6 +41,8 @@ import {
   type DocumentRecord,
   type MessageRecord,
 } from "@/lib/api";
+
+const MAX_SELECTED_SOURCES = 20;
 
 type ChatItem = {
   id: string;
@@ -157,6 +160,11 @@ function SourceDocumentPreview({ citation }: { citation: Citation }) {
 
 export default function ChatPage() {
   const { activeWorkspace } = useAuth();
+  if (!activeWorkspace) return null;
+  return <WorkspaceChat key={activeWorkspace.id} />;
+}
+
+function WorkspaceChat() {
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -165,41 +173,23 @@ export default function ChatPage() {
   const [question, setQuestion] = useState("");
   const [answering, setAnswering] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [switching, setSwitching] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [ratings, setRatings] = useState<Record<string, -1 | 1>>({});
   const [error, setError] = useState("");
   const [activeCitation, setActiveCitation] = useState<Citation | null>(null);
   const [copiedId, setCopiedId] = useState("");
   const [docsOpen, setDocsOpen] = useState(true);
   const [search, setSearch] = useState("");
   const [sourceSearch, setSourceSearch] = useState("");
-  const bottom = useRef<HTMLDivElement>(null);
+  const messageList = useRef<HTMLDivElement>(null);
+  const busy = loading || switching || answering;
   const indexedDocuments = documents.filter((item) => item.status === "INDEXED");
-
-  const load = useCallback(async () => {
-    const [docResult, chatResult] = await Promise.all([
-      api<{ items: DocumentRecord[] }>("/documents?limit=100"),
-      api<{ items: Conversation[] }>("/conversations?limit=100"),
-    ]);
-    setDocuments(docResult.items);
-    setConversations(chatResult.items);
-    const selected = new URLSearchParams(window.location.search).get("conversation");
-    if (selected && chatResult.items.some((item) => item.id === selected))
-      await loadConversation(selected);
-    else if (!selected && docResult.items.some((item) => item.status === "INDEXED")) {
-      setSelectedIds(
-        docResult.items
-          .filter((item) => item.status === "INDEXED")
-          .slice(0, 2)
-          .map((item) => item.id),
-      );
-    }
-  }, []);
 
   const loadConversation = useCallback(async (id: string) => {
     const chat = await api<Conversation & { messages: MessageRecord[] }>(
       `/conversations/${id}`,
     );
-    setConversationId(id);
-    window.history.replaceState(null, "", `/workspace/chat?conversation=${id}`);
     const restored = chat.messages.map(fromMessage);
     const citations = await Promise.all(
       chat.messages.flatMap((message, index) =>
@@ -219,20 +209,59 @@ export default function ChatPage() {
     );
     for (const resolved of citations)
       if (resolved) restored[resolved.index].citations.push(resolved.citation);
+    setConversationId(id);
+    setActiveCitation(null);
+    setQuestion("");
+    window.history.replaceState(null, "", `/workspace/chat?conversation=${id}`);
     setMessages(restored);
   }, []);
+
+  const load = useCallback(async () => {
+    const [docResult, chatResult] = await Promise.all([
+      api<{ items: DocumentRecord[] }>("/documents?limit=100"),
+      api<{ items: Conversation[] }>("/conversations?limit=100"),
+    ]);
+    setDocuments(docResult.items);
+    setConversations(chatResult.items);
+    const selected = new URLSearchParams(window.location.search).get("conversation");
+    setSelectedIds(
+      docResult.items
+        .filter((item) => item.status === "INDEXED")
+        .slice(0, 2)
+        .map((item) => item.id),
+    );
+    if (selected && chatResult.items.some((item) => item.id === selected))
+      await loadConversation(selected);
+  }, [loadConversation]);
 
   useEffect(() => {
     setLoading(true);
     void load()
       .catch((reason: unknown) => setError(errorMessage(reason)))
       .finally(() => setLoading(false));
-  }, [load, activeWorkspace?.id]);
+  }, [load]);
   useEffect(() => {
-    bottom.current?.scrollIntoView({ behavior: "smooth" });
+    const list = messageList.current;
+    if (list) list.scrollTop = list.scrollHeight;
   }, [messages]);
 
+  async function openConversation(id: string) {
+    if (busy || id === conversationId) return;
+    setSwitching(true);
+    setError("");
+    try {
+      await loadConversation(id);
+      setSidebarOpen(false);
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      setSwitching(false);
+    }
+  }
+
   async function newConversation() {
+    if (busy) return;
+    setSwitching(true);
     try {
       const created = await api<Conversation>("/conversations", {
         method: "POST",
@@ -241,17 +270,22 @@ export default function ChatPage() {
       setConversations((items) => [created, ...items]);
       setConversationId(created.id);
       setMessages([]);
+      setQuestion("");
+      setActiveCitation(null);
+      setSidebarOpen(false);
       setError("");
       window.history.replaceState(null, "", `/workspace/chat?conversation=${created.id}`);
     } catch (reason) {
       setError(errorMessage(reason));
+    } finally {
+      setSwitching(false);
     }
   }
 
   async function submitQuestion(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const prompt = question.trim();
-    if (!prompt || answering) return;
+    if (!prompt || busy) return;
     if (!selectedIds.length) {
       setError("Select at least one indexed document to ask a question.");
       return;
@@ -307,11 +341,18 @@ export default function ChatPage() {
           setMessages((items) => [...items.filter((entry) => !entry.pending), item]);
         },
       );
-      const latest = await api<{ items: Conversation[] }>("/conversations?limit=100");
-      setConversations(latest.items);
+      setConversations((items) =>
+        items
+          .map((item) =>
+            item.id === currentConversation
+              ? { ...item, updated_at: new Date().toISOString() }
+              : item,
+          )
+          .sort((left, right) => right.updated_at.localeCompare(left.updated_at)),
+      );
     } catch (reason) {
       setMessages((items) => items.filter((item) => !item.pending));
-      setQuestion(prompt);
+      setQuestion((draft) => draft || prompt);
       setError(errorMessage(reason));
     } finally {
       setAnswering(false);
@@ -319,9 +360,16 @@ export default function ChatPage() {
   }
 
   async function copyAnswer(message: ChatItem) {
-    await navigator.clipboard.writeText(message.content);
-    setCopiedId(message.id);
-    window.setTimeout(() => setCopiedId(""), 1600);
+    try {
+      await navigator.clipboard.writeText(message.content);
+      setCopiedId(message.id);
+      window.setTimeout(
+        () => setCopiedId((current) => (current === message.id ? "" : current)),
+        1600,
+      );
+    } catch {
+      setError("Could not copy the answer.");
+    }
   }
 
   async function feedback(message: ChatItem, rating: -1 | 1) {
@@ -331,38 +379,59 @@ export default function ChatPage() {
         method: "POST",
         body: JSON.stringify({ rating }),
       });
+      setRatings((current) => ({ ...current, [message.id]: rating }));
     } catch (reason) {
       setError(errorMessage(reason));
     }
   }
 
+  const visibleConversations = conversations.filter((item) =>
+    (item.title || "New conversation")
+      .toLowerCase()
+      .includes(search.trim().toLowerCase()),
+  );
   const visibleDocuments = indexedDocuments.filter((item) =>
-    item.filename.toLowerCase().includes(sourceSearch.toLowerCase()),
+    item.filename.toLowerCase().includes(sourceSearch.trim().toLowerCase()),
   );
   return (
     <div className="page-content chat-page">
       <div className="page-heading chat-heading">
         <div>
-          <p className="eyebrow">DOCUMENT-GROUNDED AI</p>
           <h1>AI workspace</h1>
           <p className="muted">
             Ask questions and inspect the sources behind each answer.
           </p>
         </div>
-        <Button onClick={() => void newConversation()} variant="secondary">
+        <Button
+          disabled={busy}
+          onClick={() => void newConversation()}
+          variant="secondary"
+        >
           <MessageSquarePlus size={17} /> New chat
         </Button>
       </div>
       <div className={`chat-split ${activeCitation ? "with-source-preview" : ""}`}>
-        <aside className="chat-history">
+        <button
+          aria-controls="chat-history"
+          aria-expanded={sidebarOpen}
+          className="chat-sidebar-toggle"
+          onClick={() => setSidebarOpen((open) => !open)}
+          type="button"
+        >
+          Chats and sources <ChevronDown size={16} />
+        </button>
+        <aside
+          className={`chat-history ${sidebarOpen ? "chat-history-open" : ""}`}
+          id="chat-history"
+        >
           <div className="chat-history-header">
             <div>
-              <p className="eyebrow">ACTIVITY</p>
               <h2>Conversation history</h2>
             </div>
             <button
               aria-label="Start a new chat"
               className="icon-button"
+              disabled={busy}
               onClick={() => void newConversation()}
               type="button"
             >
@@ -379,31 +448,28 @@ export default function ChatPage() {
             />
           </label>
           <div className="history-list">
-            {conversations
-              .filter((item) => item.title.toLowerCase().includes(search.toLowerCase()))
-              .map((chat) => (
-                <button
-                  aria-current={conversationId === chat.id ? "page" : undefined}
-                  className={conversationId === chat.id ? "selected" : ""}
-                  key={chat.id}
-                  onClick={() =>
-                    void loadConversation(chat.id).catch((reason: unknown) =>
-                      setError(errorMessage(reason)),
-                    )
-                  }
-                  type="button"
-                >
-                  <span>
-                    <MessageSquarePlus size={15} />
-                  </span>
-                  <span className="history-item-copy">
-                    <strong>{chat.title || "New conversation"}</strong>
-                    <small>{new Date(chat.updated_at).toLocaleDateString()}</small>
-                  </span>
-                </button>
-              ))}
-            {!conversations.length && (
-              <span className="muted history-empty">No conversations yet.</span>
+            {visibleConversations.map((chat) => (
+              <button
+                aria-current={conversationId === chat.id ? "page" : undefined}
+                className={conversationId === chat.id ? "selected" : ""}
+                key={chat.id}
+                disabled={busy}
+                onClick={() => void openConversation(chat.id)}
+                type="button"
+              >
+                <span>
+                  <MessageSquarePlus size={15} />
+                </span>
+                <span className="history-item-copy">
+                  <strong>{chat.title || "New conversation"}</strong>
+                  <small>{new Date(chat.updated_at).toLocaleDateString()}</small>
+                </span>
+              </button>
+            ))}
+            {!loading && !visibleConversations.length && (
+              <span className="muted history-empty">
+                {conversations.length ? "No matching chats." : "No conversations yet."}
+              </span>
             )}
           </div>
           <div className="source-picker">
@@ -429,11 +495,19 @@ export default function ChatPage() {
                     value={sourceSearch}
                   />
                 </label>
+                {selectedIds.length >= MAX_SELECTED_SOURCES && (
+                  <p className="source-empty">You can select up to 20 sources.</p>
+                )}
                 <div className="source-list">
                   {visibleDocuments.map((document) => (
                     <label className="source-option" key={document.id}>
                       <input
                         checked={selectedIds.includes(document.id)}
+                        disabled={
+                          busy ||
+                          (selectedIds.length >= MAX_SELECTED_SOURCES &&
+                            !selectedIds.includes(document.id))
+                        }
                         onChange={(event) =>
                           setSelectedIds((ids) =>
                             event.target.checked
@@ -452,9 +526,16 @@ export default function ChatPage() {
                       </span>
                     </label>
                   ))}
-                  {visibleDocuments.length === 0 && (
+                  {!loading && visibleDocuments.length === 0 && (
                     <p className="source-empty">
-                      No indexed files yet. Add them from Documents.
+                      {indexedDocuments.length ? (
+                        "No matching documents."
+                      ) : (
+                        <>
+                          No indexed files yet.{" "}
+                          <Link href="/workspace/documents">Open Documents</Link>
+                        </>
+                      )}
                     </p>
                   )}
                 </div>
@@ -495,7 +576,11 @@ export default function ChatPage() {
               </button>
             </div>
           )}
-          <div className="message-list">
+          <div
+            aria-busy={loading || switching}
+            className="message-list"
+            ref={messageList}
+          >
             {loading && (
               <div className="chat-loading" role="status" aria-live="polite">
                 <span className="chat-loading-mark">
@@ -515,7 +600,6 @@ export default function ChatPage() {
                 <span className="chat-empty-icon">
                   <Bot size={26} />
                 </span>
-                <p className="eyebrow">A BETTER WAY TO FIND IT</p>
                 <h2>
                   What would you like
                   <br />
@@ -551,7 +635,6 @@ export default function ChatPage() {
                   <div className="assistant-avatar">
                     <span className="brand-mark">D</span>
                     <strong>AI Assistant</strong>
-                    <span className="answer-label">ANSWER</span>
                   </div>
                   {message.pending ? (
                     <div className="chat-thinking" role="status" aria-live="polite">
@@ -594,6 +677,8 @@ export default function ChatPage() {
                         <span className="action-divider" />
                         <button
                           aria-label="Helpful answer"
+                          aria-pressed={ratings[message.id] === 1}
+                          disabled={!message.messageId}
                           onClick={() => void feedback(message, 1)}
                           type="button"
                         >
@@ -601,6 +686,8 @@ export default function ChatPage() {
                         </button>
                         <button
                           aria-label="Unhelpful answer"
+                          aria-pressed={ratings[message.id] === -1}
+                          disabled={!message.messageId}
                           onClick={() => void feedback(message, -1)}
                           type="button"
                         >
@@ -612,7 +699,6 @@ export default function ChatPage() {
                 </article>
               ),
             )}
-            <div ref={bottom} />
           </div>
           <form className="chat-composer" onSubmit={submitQuestion}>
             <label className="visually-hidden" htmlFor="question">
@@ -620,9 +706,14 @@ export default function ChatPage() {
             </label>
             <textarea
               id="question"
+              maxLength={6000}
               onChange={(event) => setQuestion(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey) {
+                if (
+                  event.key === "Enter" &&
+                  !event.shiftKey &&
+                  !event.nativeEvent.isComposing
+                ) {
                   event.preventDefault();
                   event.currentTarget.form?.requestSubmit();
                 }
@@ -633,10 +724,13 @@ export default function ChatPage() {
             />
             <div className="composer-footer">
               <span>
-                <ShieldCheck size={14} /> Answers are checked against selected sources
+                <ShieldCheck size={14} />{" "}
+                {selectedIds.length
+                  ? "Answers cite selected sources"
+                  : "Select an indexed source to ask a question"}
               </span>
               <Button
-                disabled={answering || !question.trim()}
+                disabled={busy || !question.trim() || !selectedIds.length}
                 size="sm"
                 type="submit"
                 variant="primary"
@@ -652,75 +746,43 @@ export default function ChatPage() {
           </form>
         </section>
         {activeCitation && (
-          <aside className="source-preview">
+          <aside aria-label="Source preview" className="source-preview">
             <div className="source-preview-header">
-              <div>
-                <p className="eyebrow">SOURCE PREVIEW</p>
-                <h2>{activeCitation?.filename ?? "Your document"}</h2>
-              </div>
-              {activeCitation && (
-                <button
-                  aria-label="Close source preview"
-                  className="icon-button"
-                  onClick={() => setActiveCitation(null)}
-                  type="button"
-                >
-                  <PanelRightClose size={17} />
-                </button>
-              )}
+              <h2 title={activeCitation.filename}>{activeCitation.filename}</h2>
+              <button
+                aria-label="Close source preview"
+                className="icon-button"
+                onClick={() => setActiveCitation(null)}
+                type="button"
+              >
+                <PanelRightClose size={17} />
+              </button>
             </div>
-            {activeCitation ? (
+            {activeCitation.page_number && (
               <>
                 <div className="source-location">
                   <FileText size={15} />
-                  {activeCitation.page_number
-                    ? `Page ${activeCitation.page_number}`
-                    : "Source passage"}
-                  <span>·</span>
-                  {activeCitation.document_id.slice(0, 8)}
+                  Page {activeCitation.page_number}
                 </div>
-                {activeCitation.page_number ? (
-                  <SourceDocumentPreview citation={activeCitation} />
-                ) : (
-                  <div className="evidence-preview">{activeCitation.text}</div>
-                )}
-                <div className="evidence-card">
-                  <div>
-                    <ShieldCheck size={15} />
-                    <strong>Source evidence</strong>
-                  </div>
-                  <p>
-                    {activeCitation.text ??
-                      "Evidence is saved with the cited answer. Open the document to review this location."}
-                  </p>
-                  {activeCitation.page_number && (
-                    <a
-                      href={`/api/backend/api/v1/documents/${activeCitation.document_id}/download#page=${activeCitation.page_number}`}
-                      rel="noreferrer"
-                      target="_blank"
-                    >
-                      Open source at page {activeCitation.page_number}{" "}
-                      <ArrowDown size={13} />
-                    </a>
-                  )}
-                </div>
-                <div className="preview-note">
-                  A coordinate highlight appears when the source metadata includes a page
-                  bounding box.
-                </div>
+                <SourceDocumentPreview citation={activeCitation} />
               </>
-            ) : (
-              <div className="preview-empty">
-                <span>
-                  <FileText size={24} />
-                </span>
-                <strong>Evidence appears here</strong>
-                <p>
-                  Select a source citation in an answer to preview the matching document
-                  page and passage.
-                </p>
-              </div>
             )}
+            <div className="evidence-card">
+              <div>
+                <ShieldCheck size={15} />
+                <strong>Source evidence</strong>
+              </div>
+              <p>{activeCitation.text ?? "No excerpt available for this citation."}</p>
+              {activeCitation.page_number && (
+                <a
+                  href={`/api/backend/api/v1/documents/${activeCitation.document_id}/download#page=${activeCitation.page_number}`}
+                  rel="noreferrer"
+                  target="_blank"
+                >
+                  Open source at page {activeCitation.page_number} <ArrowDown size={13} />
+                </a>
+              )}
+            </div>
           </aside>
         )}
       </div>

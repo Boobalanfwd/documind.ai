@@ -36,7 +36,11 @@ class LLMSettings(BaseSettings):
     openai_model: str = Field(default="gpt-4.1-mini", min_length=1)
     ollama_model: str = Field(default="llama3.2:3b", min_length=1)
     ollama_host: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:11434")
-    llm_max_output_tokens: int = Field(default=512, ge=1, le=8192)
+    llm_max_output_tokens: int = Field(
+        default_factory=lambda data: 2048 if data["llm_provider"] == "gemini" else 512,
+        ge=1,
+        le=8192,
+    )
     llm_temperature: float | None = Field(default=None, ge=0, le=2)
     llm_timeout_seconds: float = Field(default=60, gt=0, le=300)
     llm_retries: int = Field(default=1, ge=0, le=3)

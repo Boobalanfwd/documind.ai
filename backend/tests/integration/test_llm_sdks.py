@@ -18,23 +18,43 @@ from documind.infrastructure.settings import LLMSettings
 async def mock_provider(name, chunks, *, statuses=(), retries=0):
     requests = []
     responses = iter(statuses)
-    transport_module = httpx2 if name == "openai" else httpx
+    transport_module = httpx2 if name != "ollama" else httpx
 
     def handle(request):
         requests.append(json.loads(request.content))
         status = next(responses, 200)
         if status >= 400:
             return transport_module.Response(status, json={"error": "private provider diagnostic"})
-        if name == "openai":
+        if name == "gemini" and requests[-1]["stream"] is False:
+            return transport_module.Response(
+                200,
+                json={
+                    "id": "example",
+                    "model": "example",
+                    "created": 1,
+                    "object": "chat.completion",
+                    "choices": [
+                        {
+                            "index": 0,
+                            "message": {
+                                "role": "assistant",
+                                "content": chunks[0]["choices"][0]["delta"]["content"],
+                            },
+                            "finish_reason": chunks[1]["choices"][0]["finish_reason"],
+                        }
+                    ],
+                },
+            )
+        if name != "ollama":
             data = "".join("data: " + json.dumps(chunk) + "\n\n" for chunk in chunks)
             return httpx2.Response(
                 200, text=data + "data: [DONE]\n\n", headers={"content-type": "text/event-stream"}
             )
         return httpx.Response(200, text="\n".join(map(json.dumps, chunks)) + "\n")
 
-    settings = LLMSettings(llm_temperature=0.3, llm_max_output_tokens=31)
+    settings = LLMSettings(llm_provider=name, llm_temperature=0.3, llm_max_output_tokens=31)
     transport = transport_module.MockTransport(handle)
-    if name == "openai":
+    if name != "ollama":
         async with openai.AsyncOpenAI(
             api_key=token_hex(16),
             base_url="http://mock.invalid/v1",
@@ -126,6 +146,23 @@ def test_bad_outputs(name, text, reason, expected):
         async with mock_provider(name, chunks(name, text, reason)) as (service, _):
             with pytest.raises(GenerationError, match=expected):
                 await service.structured([Message("user", "question")], Answer)
+
+    asyncio.run(run())
+
+
+def test_gemini_flash_structured_output_leaves_token_budget_for_json():
+    assert LLMSettings(llm_provider="gemini", _env_file=None).llm_max_output_tokens == 2048
+
+    async def run():
+        async with mock_provider("gemini", chunks("gemini", '{"answer":"Paris"}')) as (
+            service,
+            requests,
+        ):
+            result = await service.structured([Message("user", "Capital of France?")], Answer)
+            assert result.value.answer == "Paris"
+            assert requests[0]["stream"] is False
+            assert requests[0]["reasoning_effort"] == "none"
+            assert requests[0]["max_completion_tokens"] == 31
 
     asyncio.run(run())
 
