@@ -173,6 +173,8 @@ function WorkspaceChat() {
   const [question, setQuestion] = useState("");
   const [answering, setAnswering] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [switching, setSwitching] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [ratings, setRatings] = useState<Record<string, -1 | 1>>({});
@@ -183,7 +185,7 @@ function WorkspaceChat() {
   const [search, setSearch] = useState("");
   const [sourceSearch, setSourceSearch] = useState("");
   const messageList = useRef<HTMLDivElement>(null);
-  const busy = loading || switching || answering;
+  const busy = loading || switching || answering || loadFailed;
   const indexedDocuments = documents.filter((item) => item.status === "INDEXED");
 
   const loadConversation = useCallback(async (id: string) => {
@@ -236,10 +238,12 @@ function WorkspaceChat() {
 
   useEffect(() => {
     setLoading(true);
+    setLoadFailed(false);
+    setError("");
     void load()
-      .catch((reason: unknown) => setError(errorMessage(reason)))
+      .catch((reason: unknown) => { setLoadFailed(true); setError(errorMessage(reason)); })
       .finally(() => setLoading(false));
-  }, [load]);
+  }, [load, loadAttempt]);
   useEffect(() => {
     const list = messageList.current;
     if (list) list.scrollTop = list.scrollHeight;
@@ -556,12 +560,12 @@ function WorkspaceChat() {
               {conversationId ? "Saved conversation" : "New conversation"}
             </span>
           </div>
-          {error && (
+          {(error || loadFailed) && (
             <div className="chat-failure" role="alert">
               <CircleAlert size={20} aria-hidden="true" />
               <div>
                 <strong>Something went wrong</strong>
-                <span>{error}</span>
+                <span>{error || "Could not load your workspace."}</span>
               </div>
               {question && !answering && (
                 <button
@@ -571,9 +575,11 @@ function WorkspaceChat() {
                   Review question
                 </button>
               )}
-              <button onClick={() => setError("")} type="button">
-                Dismiss
-              </button>
+              {loadFailed ? (
+                <button onClick={() => setLoadAttempt((n) => n + 1)} type="button">Try again</button>
+              ) : (
+                <button onClick={() => setError("")} type="button">Dismiss</button>
+              )}
             </div>
           )}
           <div
@@ -581,12 +587,12 @@ function WorkspaceChat() {
             className="message-list"
             ref={messageList}
           >
-            {loading && (
+            {(loading || switching) && (
               <div className="chat-loading" role="status" aria-live="polite">
                 <span className="chat-loading-mark">
                   <Bot size={25} />
                 </span>
-                <strong>Opening your workspace</strong>
+                <strong>{switching ? "Opening conversation" : "Opening your workspace"}</strong>
                 <span>Loading conversations and available documents…</span>
                 <span className="loading-dots" aria-hidden="true">
                   <i />
@@ -595,7 +601,7 @@ function WorkspaceChat() {
                 </span>
               </div>
             )}
-            {!loading && messages.length === 0 && (
+            {!loading && !loadFailed && !switching && messages.length === 0 && (
               <div className="chat-empty">
                 <span className="chat-empty-icon">
                   <Bot size={26} />
