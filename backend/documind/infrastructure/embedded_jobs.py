@@ -35,9 +35,7 @@ async def _cycle() -> bool:
         if current is not None:
             logger.info("Embedded ingestion status: %s", current["status"])
     except (DocumentError, EmbeddingError) as exc:
-        await repo.progress(
-            identifier, generation, DocumentStatus.FAILED, 100, error_code=exc.code
-        )
+        await repo.progress(identifier, generation, DocumentStatus.FAILED, 100, error_code=exc.code)
         logger.warning("Embedded ingestion failed: %s", exc.code)
     except Exception:
         await repo.progress(
