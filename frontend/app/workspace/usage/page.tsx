@@ -2,6 +2,7 @@
 
 import { Activity, Bot, FileText, ShieldCheck, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
+import { ErrorState, LoadingState } from "@/components/ui/async-state";
 import { Card } from "@/components/ui/card";
 import { useAuth } from "@/features/auth/auth-provider";
 import {
@@ -17,19 +18,29 @@ export default function UsagePage() {
   const [chats, setChats] = useState<Conversation[]>([]);
   const [usage, setUsage] = useState<UsageSummary | null>(null);
   const [failed, setFailed] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    setFailed(false);
     void Promise.all([
       api<{ items: DocumentRecord[] }>("/documents?limit=100"),
       api<{ items: Conversation[] }>("/conversations?limit=100"),
       api<UsageSummary>("/usage"),
     ])
       .then(([documents, conversations, totals]) => {
+        if (!alive) return;
         setDocs(documents.items);
         setChats(conversations.items);
         setUsage(totals);
       })
-      .catch(() => setFailed(true));
-  }, [activeWorkspace?.id]);
+      .catch(() => { if (alive) setFailed(true); })
+      .finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, [activeWorkspace?.id, attempt]);
+  if (loading) return <LoadingState label="Loading usage…" />;
+  if (failed) return <ErrorState message="Usage data could not be loaded." retry={() => setAttempt((n) => n + 1)} />;
   const statuses = [
     "INDEXED",
     "QUEUED",
