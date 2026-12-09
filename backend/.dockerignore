@@ -1,0 +1,13 @@
+**
+!Dockerfile
+!start-backend.sh
+!alembic.ini
+!alembic/
+!alembic/**
+!pyproject.toml
+!uv.lock
+!documind/
+!documind/**
+**/__pycache__/
+**/*.pyc
+**/.env*

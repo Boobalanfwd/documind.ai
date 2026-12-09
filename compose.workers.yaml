@@ -1,0 +1,21 @@
+name: documind-workers
+
+x-worker-service: &worker-service
+  image: ${DOCUMIND_WORKER_IMAGE:-documind-worker:local}
+  env_file: ${DOCUMIND_WORKER_ENV_FILE:-.env.deploy}
+  restart: unless-stopped
+
+services:
+  worker:
+    <<: *worker-service
+    build:
+      context: ./backend
+      target: worker
+      args:
+        DOCUMENT_PARSERS: ${DOCUMENT_PARSERS:-false}
+        LOCAL_EMBEDDINGS: ${LOCAL_EMBEDDINGS:-false}
+    stop_grace_period: 17m
+
+  scheduler:
+    <<: *worker-service
+    command: ["beat", "--loglevel=INFO", "--schedule=/tmp/celerybeat-schedule", "--pidfile="]

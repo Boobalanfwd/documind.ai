@@ -27,6 +27,46 @@ The first request should return 200 and `{"status":"alive"}`. The second returns
 
 Default infrastructure ports are 15432 (PostgreSQL), 16333 (Qdrant), 16379 (Redis) and 19000 (MinIO). Edit their entries in .env before `make infra` if a port is busy, then restart the API. Keep .env with the associated local volumes. On an existing PostgreSQL volume, rotate the database password before changing its configured value. To stop development, interrupt the application terminals and run `make down`, which preserves named volumes.
 
+## Deploy the API, worker, and scheduler together
+
+Configure the existing backend service to build the Dockerfile at `backend/Dockerfile` with `backend` as the build context. If your host uses a service root directory, set it to `backend` and select `Dockerfile` there. Use the image's default startup command, or set the service command to `bash /app/start-backend.sh` if it requires one. Push to your deployment branch after saving those settings.
+
+If your existing service already installs Python dependencies with uv and can run multiple long-lived processes, you can keep its native build and set its start command to `uv run --locked bash start-backend.sh` from the `backend` directory.
+
+The API listens on the host's `PORT` or port 8000 by default. Use `/api/v1/health/live` for HTTP health checks. After the API initializes PostgreSQL and object storage, the startup script launches the ingestion worker and scheduler. If any of the three processes exits, the container stops so the host can restart it.
+
+Keep the backend service at **one replica** with scale-to-zero disabled. Stop the previous instance before starting its replacement so two schedulers never publish to the same queue. Stop the standalone scheduler and worker when switching to this setup. Configure your existing backend environment variables and secrets in the hosting dashboard, including the database, Redis, Qdrant, object storage, embedding credentials, and `AUTH_SECRET_KEY`. Add parser or embedding extras with the build arguments described below if your backend requires them.
+
+Build and run the combined image locally with a private deployment environment file:
+
+```sh
+docker build -t documind-backend -f backend/Dockerfile backend
+docker run --rm --env-file .env.deploy -p 127.0.0.1:8000:8000 documind-backend
+```
+
+## Deploy the ingestion worker and scheduler separately
+
+Run these commands from the repository root on a Docker host. A private `.env.deploy` supplies runtime settings to both containers. To use a different file, set `DOCUMIND_WORKER_ENV_FILE` to its path.
+
+```sh
+docker compose -f compose.workers.yaml build worker
+docker compose -f compose.workers.yaml up -d
+docker compose -f compose.workers.yaml logs -f worker scheduler
+```
+
+Use the same PostgreSQL database, Celery broker and result backend, Qdrant collections, object bucket, and embedding model and dimensions as the deployed API. Apply the backend migrations to that PostgreSQL database before starting the worker. Set `DATABASE_URL`, `REDIS_URL`, `QDRANT_URL`, `QDRANT_API_KEY`, `OBJECT_ENDPOINT`, `OBJECT_ACCESS_KEY_ID`, `OBJECT_SECRET_ACCESS_KEY`, `OBJECT_REGION`, `DOCUMENT_BUCKET`, and the embedding provider's settings in the runtime environment. Use endpoints reachable from the containers. If the API specifies `CELERY_BROKER_URL` or `CELERY_RESULT_BACKEND`, copy those settings. Otherwise Celery uses `REDIS_URL`, which must be a `redis://` or `rediss://` connection URL. For `APP_ENV=production`, enable `MALWARE_SCAN_ENABLED=true` and set `MALWARE_SCAN_HOST` and `MALWARE_SCAN_PORT` for the reachable ClamAV service used by the API.
+
+For a host that pulls images from a registry, build and push the image for the host's CPU architecture.
+
+```sh
+docker buildx build --platform linux/amd64 --push \
+  --target worker -f backend/Dockerfile -t REGISTRY/NAMESPACE/documind-worker:VERSION backend
+```
+
+On a remote Docker Compose host, set `DOCUMIND_WORKER_IMAGE` to that image tag and run `docker compose -f compose.workers.yaml up -d --no-build --pull always` with your private environment file. On a container platform, configure two background services from the same image. Use the default command for the worker and override the scheduler's command arguments with `beat --loglevel=INFO --schedule=/tmp/celerybeat-schedule --pidfile=`. Keep exactly one scheduler replica. Both services run continuously without an HTTP port. Allow the worker enough shutdown time for in-flight jobs. The Compose file gives it 17 minutes.
+
+The default image uses the built-in parsers, including the text PDF fallback. To include Docling for layout extraction, OCR, and additional formats, use `DOCUMENT_PARSERS=true` with the Compose build or `--build-arg DOCUMENT_PARSERS=true` with Buildx. Docling can download model assets on first use. To use Model2Vec embeddings, enable `LOCAL_EMBEDDINGS=true` the same way. These extras increase the image size.
+
 ## Verification
 
 | Command                                          | Prerequisite                  | What it exercises                                                                                                                                            |
