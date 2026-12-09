@@ -2,6 +2,11 @@
 set -u
 
 port=${PORT:-8000}
+# On the combined Render service, avoid persisting dependency caches at runtime.
+export UV_NO_CACHE=1
+export UV_NO_SYNC=1
+export PYTHONDONTWRITEBYTECODE=1
+export MALLOC_ARENA_MAX=${MALLOC_ARENA_MAX:-2}
 celery=(celery -A documind.infrastructure.celery_app:celery_app)
 pids=()
 
@@ -26,7 +31,7 @@ until (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; do
     sleep 1
 done
 
-"${celery[@]}" worker --loglevel=INFO --queues=document-ingestion --concurrency=1 &
+"${celery[@]}" worker --loglevel=INFO --queues=document-ingestion --concurrency=1 --max-tasks-per-child=1 --without-mingle --without-gossip &
 pids+=("$!")
 "${celery[@]}" beat --loglevel=INFO --schedule=/tmp/celerybeat-schedule --pidfile= &
 pids+=("$!")

@@ -109,8 +109,8 @@ async def _with_vector_client(
         )
         await store.ensure_collection()
         await advanced_store.ensure_collection()
-        search = SemanticSearch(provider, store)
-        advanced_search = SemanticSearch(provider, advanced_store)
+        search = SemanticSearch(provider, store, batch_size=16)
+        advanced_search = SemanticSearch(provider, advanced_store, batch_size=16)
         yield IngestionPipeline(
             repo,
             storage,
