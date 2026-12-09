@@ -34,6 +34,13 @@ def install_http(app: FastAPI) -> None:
     logger.propagate = False
 
     def error(request: Request, status: int, code: str) -> JSONResponse:
+        if status >= 500:
+            logger.warning(
+                "request_failed request_id=%s status=%s code=%s",
+                request.state.request_id,
+                status,
+                code,
+            )
         return JSONResponse(
             {"error": {"code": code, "request_id": request.state.request_id}},
             status_code=status,
