@@ -5,6 +5,7 @@
 
 import asyncio
 import json
+import os
 from collections.abc import AsyncIterator
 from typing import Any
 from urllib.parse import quote
@@ -109,7 +110,10 @@ async def upload_document(
             )
             raise HTTPException(status_code=503, detail=exc.code) from None
         row = await repo.queue(row["id"], workspace_id)
-    if row["status"] == DocumentStatus.QUEUED.value:
+    if (
+        row["status"] == DocumentStatus.QUEUED.value
+        and os.getenv("DOCUMIND_EMBEDDED_JOBS") != "1"
+    ):
         try:
             task = ingest_document.delay(str(row["id"]), int(row["generation"]), workspace_id)
             await repo.mark_dispatched(row["id"], int(row["generation"]), task.id)
@@ -175,11 +179,12 @@ async def retry_document(
             status_code=409 if str(exc) == "'document_not_retryable'" else 404,
             detail=str(exc).strip("'"),
         ) from None
-    try:
-        task = ingest_document.delay(str(document_id), int(row["generation"]), workspace_id)
-        await repository().mark_dispatched(document_id, int(row["generation"]), task.id)
-    except Exception:
-        pass
+    if os.getenv("DOCUMIND_EMBEDDED_JOBS") != "1":
+        try:
+            task = ingest_document.delay(str(document_id), int(row["generation"]), workspace_id)
+            await repository().mark_dispatched(document_id, int(row["generation"]), task.id)
+        except Exception:
+            pass
     await application_repository().record_audit(
         str(user["id"]), workspace_id, "document.retried", "document", str(document_id)
     )
@@ -197,11 +202,12 @@ async def delete_document_endpoint(
         row = await repository().mark_deleting(document_id, workspace_id)
     except KeyError:
         raise HTTPException(status_code=404, detail="document_not_found") from None
-    try:
-        delete_document.delay(str(document_id), workspace_id)
-    except Exception:
-        # The periodic dispatcher will redispatch the durable DELETING state.
-        pass
+    if os.getenv("DOCUMIND_EMBEDDED_JOBS") != "1":
+        try:
+            delete_document.delay(str(document_id), workspace_id)
+        except Exception:
+            # The periodic dispatcher will redispatch the durable DELETING state.
+            pass
     await application_repository().record_audit(
         str(user["id"]), workspace_id, "document.deletion_requested", "document", str(document_id)
     )
