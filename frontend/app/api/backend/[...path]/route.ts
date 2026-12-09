@@ -21,7 +21,7 @@ function setTokens(response: NextResponse, payload: Record<string, unknown>) {
   if (typeof payload.access_token === "string") {
     response.cookies.set("dm_access", payload.access_token, {
       ...cookieOptions,
-      maxAge: Number(payload.expires_in) || 900,
+      maxAge: Number(payload.expires_in) || 3600,
     });
   }
   if (typeof payload.refresh_token === "string") {
