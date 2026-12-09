@@ -55,11 +55,24 @@ def ingest_document(self: Any, document_id: str, generation: int, workspace_id: 
 
 
 async def _process(document_id: UUID, generation: int, workspace_id: str) -> None:
-    row = await repository().get_any(document_id)
-    if row is None or str(row["workspace_id"]) != workspace_id:
+    repo = repository()
+    row = await repo.get_any(document_id)
+    if row is None or str(row["workspace_id"]) != workspace_id or row["generation"] != generation:
         return
-    async with open_ingestion_pipeline() as pipeline:
-        await pipeline.process(document_id, generation)
+    try:
+        async with open_ingestion_pipeline() as pipeline:
+            await pipeline.process(document_id, generation)
+    except DocumentError as exc:
+        # Pipeline setup can fail before process() claims the document and records its status.
+        await repo.progress(
+            document_id,
+            generation,
+            DocumentStatus.FAILED,
+            100,
+            expected_status=DocumentStatus.QUEUED,
+            error_code=exc.code,
+        )
+        raise
 
 
 @celery_app.task(

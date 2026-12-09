@@ -8,6 +8,12 @@ from qdrant_client import AsyncQdrantClient, models
 
 from documind.application.vectors import SearchResult, VectorDocument, VectorStore, VectorStoreError
 
+_DELETION_PAYLOAD_INDEXES = {
+    "workspace_id": models.PayloadSchemaType.KEYWORD,
+    "document_id": models.PayloadSchemaType.KEYWORD,
+    "generation": models.PayloadSchemaType.INTEGER,
+}
+
 
 def deterministic_vector_id(value: str) -> str:
     return str(uuid5(NAMESPACE_URL, f"documind:{value}"))
@@ -218,6 +224,17 @@ class QdrantVectorStore(VectorStore):
         try:
             if not await self.client.collection_exists(self.collection):
                 return
+            info = await self.client.get_collection(self.collection)
+            strict = info.config.strict_mode_config
+            if strict and strict.enabled and strict.unindexed_filtering_update is False:
+                for field_name in filters.keys() & _DELETION_PAYLOAD_INDEXES.keys():
+                    if field_name not in info.payload_schema:
+                        await self.client.create_payload_index(
+                            collection_name=self.collection,
+                            field_name=field_name,
+                            field_schema=_DELETION_PAYLOAD_INDEXES[field_name],
+                            wait=True,
+                        )
             await self.client.delete(
                 collection_name=self.collection,
                 points_selector=models.FilterSelector(

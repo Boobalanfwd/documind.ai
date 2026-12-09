@@ -1,5 +1,7 @@
 import asyncio
 from contextlib import asynccontextmanager
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from qdrant_client import AsyncQdrantClient, models
@@ -207,6 +209,32 @@ def test_qdrant_deletes_document_generation_by_payload_filter():
             assert remaining[0].metadata["generation"] == 2
 
     asyncio.run(run())
+
+
+def test_filtered_delete_creates_missing_payload_index_in_strict_mode():
+    client = AsyncMock(spec=AsyncQdrantClient)
+    client.collection_exists.return_value = True
+    client.get_collection.return_value = SimpleNamespace(
+        config=SimpleNamespace(
+            strict_mode_config=models.StrictModeConfig(
+                enabled=True, unindexed_filtering_update=False
+            )
+        ),
+        payload_schema={"workspace_id": models.PayloadSchemaType.KEYWORD},
+    )
+    store = QdrantVectorStore(
+        client, "documents", 3, embedding_model="fixture", embedding_version="fixture:v1"
+    )
+
+    asyncio.run(store.delete_by_filter({"workspace_id": "workspace", "document_id": "document"}))
+
+    client.create_payload_index.assert_awaited_once_with(
+        collection_name="documents",
+        field_name="document_id",
+        field_schema=models.PayloadSchemaType.KEYWORD,
+        wait=True,
+    )
+    client.delete.assert_awaited_once()
 
 
 def test_qdrant_bm25_and_dense_hybrid_share_authorized_workspace_filters():

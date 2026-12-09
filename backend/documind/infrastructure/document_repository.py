@@ -194,15 +194,18 @@ class DocumentRepository:
         generation: int,
         status: DocumentStatus,
         progress: int,
+        *,
+        expected_status: DocumentStatus | None = None,
         **extra: Any,
     ) -> bool:
+        expected = expected_status.value if expected_status is not None else None
         async with await psycopg.AsyncConnection.connect(self.conninfo) as connection:
             async with connection.transaction():
                 cursor = await connection.execute(
                     """UPDATE documents SET status=%s, progress=%s,
                 parser_name=COALESCE(%s,parser_name), chunk_count=COALESCE(%s,chunk_count),
                 error_code=%s, updated_at=now() WHERE id=%s AND generation=%s
-                AND status <> 'DELETING'""",
+                AND status <> 'DELETING' AND (%s::text IS NULL OR status=%s)""",
                     (
                         status.value,
                         progress,
@@ -211,6 +214,8 @@ class DocumentRepository:
                         extra.get("error_code"),
                         document_id,
                         generation,
+                        expected,
+                        expected,
                     ),
                 )
                 if cursor.rowcount == 1:
@@ -288,8 +293,11 @@ class DocumentRepository:
                 rows = await (
                     await connection.execute(
                         """SELECT o.document_id,o.generation,d.workspace_id FROM ingestion_outbox o
-                        JOIN documents d ON d.id=o.document_id WHERE o.dispatched_at IS NULL
-                        AND d.status='QUEUED' ORDER BY o.id LIMIT %s
+                        JOIN documents d ON d.id=o.document_id AND d.generation=o.generation
+                        WHERE d.status='QUEUED'
+                        AND (o.dispatched_at IS NULL
+                             OR o.dispatched_at < now() - interval '5 minutes')
+                        ORDER BY o.dispatched_at NULLS FIRST, o.id LIMIT %s
                         FOR UPDATE OF o SKIP LOCKED""",
                         (limit,),
                     )
