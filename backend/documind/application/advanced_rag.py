@@ -181,7 +181,9 @@ class AdvancedRAGEngine:
                 rewritten = await self.query_rewriter.rewrite(question, history)
             except GenerationError as exc:
                 if not exc.retryable and exc.code not in {
-                    "provider_timeout", "provider_rejected_request", "provider_stream_error"
+                    "provider_timeout",
+                    "provider_rejected_request",
+                    "provider_stream_error",
                 }:
                     raise
                 # Preserve follow-up context when optional rewriting is unavailable.
