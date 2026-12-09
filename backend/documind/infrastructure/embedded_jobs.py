@@ -48,12 +48,10 @@ async def _cycle() -> bool:
 
 
 async def _locked_cycle() -> bool:
-    # Serialize processing across overlapping deployments. Session lock is released
-    # automatically when the connection closes or the instance is killed.
-    async with await psycopg.AsyncConnection.connect(
-        repository().conninfo, autocommit=True
-    ) as connection:
-        cursor = await connection.execute("SELECT pg_try_advisory_lock(741832901)")
+    # Transaction-scoped lock works with transaction-pooling PostgreSQL proxies.
+    # The lock is released on transaction exit, including connection failure.
+    async with await psycopg.AsyncConnection.connect(repository().conninfo) as connection:
+        cursor = await connection.execute("SELECT pg_try_advisory_xact_lock(741832901)")
         result = await cursor.fetchone()
         if result is None or not result[0]:
             return False
