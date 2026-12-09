@@ -9,7 +9,7 @@ import { errorMessage } from "@/lib/api";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 
 export function AuthForm({ mode }: { mode: "login" | "register" }) {
-  const { signIn, register, user, loading } = useAuth();
+  const { signIn, register, user, loading, sessionError, retrySession } = useAuth();
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -64,7 +64,12 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
               ? "Your documents are ready to make more sense."
               : "Continue where your documents left off."}
           </p>
-          <form className="auth-form" onSubmit={submit}>
+          {sessionError && (
+            <div className="form-error" role="alert">
+              {sessionError} <button type="button" onClick={retrySession}>Try again</button>
+            </div>
+          )}
+          <form className="auth-form" onSubmit={submit} aria-busy={busy || loading}>
             <label htmlFor="email">Work email</label>
             <input
               autoComplete="email"
@@ -93,12 +98,12 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
             )}
             <button
               className="button button-primary button-lg auth-submit"
-              disabled={busy}
+              disabled={busy || loading}
               type="submit"
             >
-              {busy ? <LoaderCircle className="spin" size={17} /> : null}
-              {registering ? "Create account" : "Sign in"}
-              {!busy && <ArrowRight size={16} />}
+              {busy || loading ? <LoaderCircle className="spin" size={17} /> : null}
+              {loading ? "Checking session…" : busy ? (registering ? "Creating account…" : "Signing in…") : registering ? "Create account" : "Sign in"}
+              {!busy && !loading && <ArrowRight size={16} />}
             </button>
           </form>
           <p className="auth-switch">
