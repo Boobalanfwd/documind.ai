@@ -31,7 +31,9 @@ async def _cycle() -> bool:
     generation = int(row["generation"])
     try:
         await _process(identifier, generation, str(row["workspace_id"]))
-        logger.info("Embedded ingestion task finished")
+        current = await repo.get_any(identifier)
+        if current is not None:
+            logger.info("Embedded ingestion status: %s", current["status"])
     except (DocumentError, EmbeddingError) as exc:
         await repo.progress(
             identifier, generation, DocumentStatus.FAILED, 100, error_code=exc.code
