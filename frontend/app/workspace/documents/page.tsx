@@ -10,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { ErrorState, LoadingState } from "@/components/ui/async-state";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { StatusPill } from "@/components/documents/status-pill";
@@ -25,6 +26,10 @@ export default function DocumentsPage() {
   const [status, setStatus] = useState("all");
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [pending, setPending] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const statusKey = documents.map((item) => `${item.id}:${item.status}`).join(",");
@@ -47,8 +52,12 @@ export default function DocumentsPage() {
     );
   }, []);
   useEffect(() => {
-    void load().catch((reason: unknown) => setError(errorMessage(reason)));
-  }, [load, activeWorkspace?.id]);
+    setLoading(true);
+    setLoadError("");
+    void load()
+      .catch((reason: unknown) => setLoadError(errorMessage(reason)))
+      .finally(() => setLoading(false));
+  }, [load, activeWorkspace?.id, attempt]);
 
   useEffect(() => {
     const activeIds = activeDocumentKey ? activeDocumentKey.split(",") : [];
@@ -118,11 +127,17 @@ export default function DocumentsPage() {
   }, [statusKey]);
 
   function upload(file: File) {
+    if (uploadProgress !== null) return;
     setError("");
     setUploadProgress(0);
     const request = new XMLHttpRequest();
     request.open("POST", "/api/backend/api/v1/documents");
     request.withCredentials = true;
+    request.timeout = 180_000;
+    request.ontimeout = () => {
+      setUploadProgress(null);
+      setError("Upload timed out. Refresh the library before trying again.");
+    };
     request.upload.onprogress = (event) => {
       if (event.lengthComputable)
         setUploadProgress(Math.round((event.loaded / event.total) * 100));
@@ -175,6 +190,10 @@ export default function DocumentsPage() {
       ),
     [documents, query, status],
   );
+
+  if (loading) return <LoadingState label="Loading documents…" />;
+  if (loadError)
+    return <ErrorState message={loadError} retry={() => setAttempt((n) => n + 1)} />;
 
   return (
     <div className="page-content">
@@ -322,7 +341,10 @@ export default function DocumentsPage() {
                 )}
                 {document.status === "FAILED" && (
                   <Button
-                    onClick={() =>
+                    disabled={pending.includes(document.id)}
+                    onClick={() => {
+                      setPending((ids) => [...ids, document.id]);
+                      setError("");
                       void api<DocumentRecord>(`/documents/${document.id}/retry`, {
                         method: "POST",
                         body: "{}",
@@ -333,10 +355,13 @@ export default function DocumentsPage() {
                           ),
                         )
                         .catch((reason: unknown) => setError(errorMessage(reason)))
-                    }
+                        .finally(() =>
+                          setPending((ids) => ids.filter((id) => id !== document.id)),
+                        );
+                    }}
                     size="sm"
                   >
-                    Retry
+                    {pending.includes(document.id) ? "Retrying…" : "Retry"}
                   </Button>
                 )}
               </div>
@@ -348,7 +373,10 @@ export default function DocumentsPage() {
               </span>
               <Button
                 aria-label={`Delete ${document.filename}`}
-                onClick={() =>
+                disabled={pending.includes(document.id) || document.status === "DELETING"}
+                onClick={() => {
+                  setPending((ids) => [...ids, document.id]);
+                  setError("");
                   void api(`/documents/${document.id}`, { method: "DELETE" })
                     .then(() =>
                       setDocuments((items) =>
@@ -360,11 +388,18 @@ export default function DocumentsPage() {
                       ),
                     )
                     .catch((reason: unknown) => setError(errorMessage(reason)))
-                }
+                    .finally(() =>
+                      setPending((ids) => ids.filter((id) => id !== document.id)),
+                    );
+                }}
                 size="icon"
                 variant="ghost"
               >
-                <Trash2 size={16} />
+                {pending.includes(document.id) || document.status === "DELETING" ? (
+                  <LoaderCircle className="spin" size={16} />
+                ) : (
+                  <Trash2 size={16} />
+                )}
               </Button>
             </div>
           ))}

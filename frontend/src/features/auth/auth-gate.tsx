@@ -3,20 +3,15 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/features/auth/auth-provider";
-import { LoaderCircle } from "lucide-react";
+import { ErrorState, LoadingState } from "@/components/ui/async-state";
 
 export function AuthGate({ children }: { children: React.ReactNode }) {
-  const { user, loading } = useAuth();
+  const { user, loading, sessionError, retrySession } = useAuth();
   const router = useRouter();
   useEffect(() => {
-    if (!loading && !user) router.replace("/login");
-  }, [loading, user, router]);
-  if (loading || !user)
-    return (
-      <div className="loading-screen">
-        <LoaderCircle className="spin" />
-        Checking your session…
-      </div>
-    );
+    if (!loading && !user && !sessionError) router.replace("/login");
+  }, [loading, user, router, sessionError]);
+  if (sessionError) return <ErrorState message={sessionError} retry={retrySession} />;
+  if (loading || !user) return <LoadingState label="Checking your session…" />;
   return children;
 }

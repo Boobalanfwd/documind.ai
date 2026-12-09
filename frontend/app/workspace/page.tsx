@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { ArrowRight, Bot, Clock3, FileText, UploadCloud } from "lucide-react";
 import { useEffect, useState } from "react";
+import { ErrorState, LoadingState } from "@/components/ui/async-state";
 import { Card } from "@/components/ui/card";
 import { StatusPill } from "@/components/documents/status-pill";
 import { useAuth } from "@/features/auth/auth-provider";
@@ -13,17 +14,33 @@ export default function WorkspaceHome() {
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    setError("");
     void Promise.all([
       api<{ items: DocumentRecord[] }>("/documents?limit=100"),
       api<{ items: Conversation[] }>("/conversations?limit=5"),
     ])
       .then(([docs, chats]) => {
+        if (!alive) return;
         setDocuments(docs.items);
         setConversations(chats.items);
       })
-      .catch((reason: unknown) => setError(errorMessage(reason)));
-  }, [activeWorkspace?.id]);
+      .catch((reason: unknown) => {
+        if (alive) setError(errorMessage(reason));
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [activeWorkspace?.id, attempt]);
+  if (loading) return <LoadingState label="Loading overview…" />;
+  if (error) return <ErrorState message={error} retry={() => setAttempt((n) => n + 1)} />;
   const indexed = documents.filter((item) => item.status === "INDEXED").length;
   return (
     <div className="page-content">

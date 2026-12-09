@@ -171,6 +171,15 @@ export async function streamAnswer(
 export function errorMessage(error: unknown): string {
   const code = error instanceof Error ? error.message : "unknown_error";
   const messages: Record<string, string> = {
+    backend_unavailable: "The server is temporarily unavailable. Please try again shortly.",
+    vector_store_search_failed:
+      "Document search is temporarily unavailable. Please try again.",
+    vector_store_scroll_failed:
+      "Document search could not be completed. Please try again.",
+    vector_store_unavailable:
+      "Document search is temporarily unavailable. Please try again.",
+    provider_rate_limited: "The AI provider is busy. Please try again shortly.",
+    invalid_credentials: "Incorrect email or password.",
     answer_stream_interrupted:
       "The connection ended before an answer arrived. Check the chat before sending your question again.",
     incomplete_response:

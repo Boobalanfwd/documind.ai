@@ -28,6 +28,8 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { user, workspaces, activeWorkspace, chooseWorkspace, signOut } = useAuth();
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [switching, setSwitching] = useState(false);
+  const [error, setError] = useState("");
   return (
     <div className="app-frame">
       <aside className="sidebar">
@@ -57,10 +59,15 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
             <div className="workspace-menu" role="menu">
               {workspaces.map((workspace) => (
                 <button
+                  disabled={switching}
                   key={workspace.id}
                   onClick={() => {
-                    void chooseWorkspace(workspace);
-                    setSwitcherOpen(false);
+                    setSwitching(true);
+                    setError("");
+                    void chooseWorkspace(workspace)
+                      .then(() => setSwitcherOpen(false))
+                      .catch(() => setError("Could not switch workspace. Please try again."))
+                      .finally(() => setSwitching(false));
                   }}
                   role="menuitem"
                   type="button"
@@ -122,7 +129,22 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
             </Button>
           </div>
         </header>
-        <main className="workspace-main">{children}</main>
+        <main className="workspace-main">
+          {switching && (
+            <div className="inline-error" role="status">
+              Switching workspace…
+            </div>
+          )}
+          {error && (
+            <div className="inline-error" role="alert">
+              {error}
+              <button type="button" onClick={() => setError("")}>
+                Dismiss
+              </button>
+            </div>
+          )}
+          {children}
+        </main>
       </div>
     </div>
   );

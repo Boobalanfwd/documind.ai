@@ -10,13 +10,15 @@ import {
   useState,
 } from "react";
 import { useRouter } from "next/navigation";
-import { api, setWorkspace, type User, type Workspace } from "@/lib/api";
+import { api, errorMessage, setWorkspace, type User, type Workspace } from "@/lib/api";
 
 type AuthContextValue = {
   user: User | null;
   workspaces: Workspace[];
   activeWorkspace: Workspace | null;
   loading: boolean;
+  sessionError: string;
+  retrySession: () => void;
   signIn: (email: string, password: string) => Promise<void>;
   register: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
@@ -32,6 +34,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [activeWorkspace, setActiveWorkspace] = useState<Workspace | null>(null);
   const [loading, setLoading] = useState(true);
   const sessionVersion = useRef(0);
+  const [sessionError, setSessionError] = useState("");
+  const [sessionAttempt, setSessionAttempt] = useState(0);
+  const retrySession = useCallback(() => setSessionAttempt((n) => n + 1), []);
 
   const reloadWorkspaces = useCallback(async () => {
     const items = await api<Workspace[]>("/workspaces");
@@ -44,6 +49,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let alive = true;
+    setLoading(true);
+    setSessionError("");
     const version = sessionVersion.current;
     void (async () => {
       try {
@@ -57,8 +64,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setActiveWorkspace(items[0]);
           await setWorkspace(items[0].id);
         }
-      } catch {
-        if (alive && version === sessionVersion.current) setUser(null);
+      } catch (reason) {
+        if (alive && version === sessionVersion.current) {
+          setUser(null);
+          const code = reason instanceof Error ? reason.message : "";
+          if (
+            ![
+              "authentication_required",
+              "invalid_access_token",
+              "invalid_refresh_token",
+              "request_failed_401",
+              "unauthorized",
+            ].includes(code)
+          ) {
+            setSessionError(errorMessage(reason));
+          }
+        }
       } finally {
         if (alive && version === sessionVersion.current) setLoading(false);
       }
@@ -66,7 +87,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [sessionAttempt]);
 
   const signIn = useCallback(
     async (email: string, password: string) => {
@@ -78,6 +99,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         },
       );
       sessionVersion.current += 1;
+      setSessionError("");
       setUser(result.user);
       setLoading(false);
       await reloadWorkspaces();
@@ -97,6 +119,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         },
       );
       sessionVersion.current += 1;
+      setSessionError("");
       setUser(result.user);
       setLoading(false);
       if (result.workspace) {
@@ -135,6 +158,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       workspaces,
       activeWorkspace,
       loading,
+      sessionError,
+      retrySession,
       signIn,
       register,
       signOut,
@@ -146,6 +171,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       workspaces,
       activeWorkspace,
       loading,
+      sessionError,
+      retrySession,
       signIn,
       register,
       signOut,
