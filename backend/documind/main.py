@@ -1,3 +1,5 @@
+import asyncio
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from functools import partial
@@ -34,9 +36,18 @@ def create_app() -> FastAPI:
             await S3ObjectStorage.from_env().ensure_bucket()
             app.state.probes = probes
             app.state.timeout = settings.probe_timeout_seconds
+            stop = asyncio.Event()
+            jobs = None
+            if os.getenv("DOCUMIND_EMBEDDED_JOBS") == "1":
+                from documind.infrastructure.embedded_jobs import run_embedded_jobs
+
+                jobs = asyncio.create_task(run_embedded_jobs(stop))
             try:
                 yield
             finally:
+                stop.set()
+                if jobs is not None:
+                    await jobs
                 await close_rate_limiter()
 
     auth_settings = AuthSettings()

@@ -285,6 +285,23 @@ class DocumentRepository:
                 raise KeyError("document_not_found")
             return dict(row)
 
+    async def pending_embedded_jobs(self, limit: int = 1) -> builtins.list[dict[str, Any]]:
+        """Read the durable queue directly, including jobs already sent to Redis."""
+        async with await psycopg.AsyncConnection.connect(
+            self.conninfo, row_factory=dict_row
+        ) as connection:
+            rows = await (
+                await connection.execute(
+                    """SELECT id AS document_id,generation,workspace_id FROM documents
+                    WHERE status='QUEUED' OR (
+                        status IN ('EXTRACTING','CHUNKING','EMBEDDING','INDEXING')
+                        AND updated_at < now() - interval '20 minutes')
+                    ORDER BY updated_at LIMIT %s""",
+                    (limit,),
+                )
+            ).fetchall()
+            return [dict(row) for row in rows]
+
     async def claim_outbox(self, limit: int = 100) -> builtins.list[dict[str, Any]]:
         async with await psycopg.AsyncConnection.connect(
             self.conninfo, row_factory=dict_row
