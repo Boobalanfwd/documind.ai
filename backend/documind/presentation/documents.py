@@ -110,10 +110,7 @@ async def upload_document(
             )
             raise HTTPException(status_code=503, detail=exc.code) from None
         row = await repo.queue(row["id"], workspace_id)
-    if (
-        row["status"] == DocumentStatus.QUEUED.value
-        and os.getenv("DOCUMIND_EMBEDDED_JOBS") != "1"
-    ):
+    if row["status"] == DocumentStatus.QUEUED.value and os.getenv("DOCUMIND_EMBEDDED_JOBS") != "1":
         try:
             task = ingest_document.delay(str(row["id"]), int(row["generation"]), workspace_id)
             await repo.mark_dispatched(row["id"], int(row["generation"]), task.id)
