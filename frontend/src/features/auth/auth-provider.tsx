@@ -68,7 +68,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (alive && version === sessionVersion.current) {
           setUser(null);
           const code = reason instanceof Error ? reason.message : "";
-          if (!["authentication_required", "invalid_access_token", "invalid_refresh_token", "request_failed_401", "unauthorized"].includes(code)) {
+          if (
+            ![
+              "authentication_required",
+              "invalid_access_token",
+              "invalid_refresh_token",
+              "request_failed_401",
+              "unauthorized",
+            ].includes(code)
+          ) {
             setSessionError(errorMessage(reason));
           }
         }

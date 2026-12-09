@@ -35,12 +35,24 @@ export default function UsagePage() {
         setChats(conversations.items);
         setUsage(totals);
       })
-      .catch(() => { if (alive) setFailed(true); })
-      .finally(() => { if (alive) setLoading(false); });
-    return () => { alive = false; };
+      .catch(() => {
+        if (alive) setFailed(true);
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
   }, [activeWorkspace?.id, attempt]);
   if (loading) return <LoadingState label="Loading usage…" />;
-  if (failed) return <ErrorState message="Usage data could not be loaded." retry={() => setAttempt((n) => n + 1)} />;
+  if (failed)
+    return (
+      <ErrorState
+        message="Usage data could not be loaded."
+        retry={() => setAttempt((n) => n + 1)}
+      />
+    );
   const statuses = [
     "INDEXED",
     "QUEUED",

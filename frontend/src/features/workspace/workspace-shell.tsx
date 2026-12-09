@@ -130,8 +130,19 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
         <main className="workspace-main">
-          {switching && <div className="inline-error" role="status">Switching workspace…</div>}
-          {error && <div className="inline-error" role="alert">{error}<button type="button" onClick={() => setError("")}>Dismiss</button></div>}
+          {switching && (
+            <div className="inline-error" role="status">
+              Switching workspace…
+            </div>
+          )}
+          {error && (
+            <div className="inline-error" role="alert">
+              {error}
+              <button type="button" onClick={() => setError("")}>
+                Dismiss
+              </button>
+            </div>
+          )}
           {children}
         </main>
       </div>

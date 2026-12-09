@@ -66,7 +66,10 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
           </p>
           {sessionError && (
             <div className="form-error" role="alert">
-              {sessionError} <button type="button" onClick={retrySession}>Try again</button>
+              {sessionError}{" "}
+              <button type="button" onClick={retrySession}>
+                Try again
+              </button>
             </div>
           )}
           <form className="auth-form" onSubmit={submit} aria-busy={busy || loading}>
@@ -102,7 +105,15 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
               type="submit"
             >
               {busy || loading ? <LoaderCircle className="spin" size={17} /> : null}
-              {loading ? "Checking session…" : busy ? (registering ? "Creating account…" : "Signing in…") : registering ? "Create account" : "Sign in"}
+              {loading
+                ? "Checking session…"
+                : busy
+                  ? registering
+                    ? "Creating account…"
+                    : "Signing in…"
+                  : registering
+                    ? "Create account"
+                    : "Sign in"}
               {!busy && !loading && <ArrowRight size={16} />}
             </button>
           </form>

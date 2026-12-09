@@ -241,7 +241,10 @@ function WorkspaceChat() {
     setLoadFailed(false);
     setError("");
     void load()
-      .catch((reason: unknown) => { setLoadFailed(true); setError(errorMessage(reason)); })
+      .catch((reason: unknown) => {
+        setLoadFailed(true);
+        setError(errorMessage(reason));
+      })
       .finally(() => setLoading(false));
   }, [load, loadAttempt]);
   useEffect(() => {
@@ -576,9 +579,13 @@ function WorkspaceChat() {
                 </button>
               )}
               {loadFailed ? (
-                <button onClick={() => setLoadAttempt((n) => n + 1)} type="button">Try again</button>
+                <button onClick={() => setLoadAttempt((n) => n + 1)} type="button">
+                  Try again
+                </button>
               ) : (
-                <button onClick={() => setError("")} type="button">Dismiss</button>
+                <button onClick={() => setError("")} type="button">
+                  Dismiss
+                </button>
               )}
             </div>
           )}
@@ -592,7 +599,9 @@ function WorkspaceChat() {
                 <span className="chat-loading-mark">
                   <Bot size={25} />
                 </span>
-                <strong>{switching ? "Opening conversation" : "Opening your workspace"}</strong>
+                <strong>
+                  {switching ? "Opening conversation" : "Opening your workspace"}
+                </strong>
                 <span>Loading conversations and available documents…</span>
                 <span className="loading-dots" aria-hidden="true">
                   <i />

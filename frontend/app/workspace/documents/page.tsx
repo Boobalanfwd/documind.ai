@@ -192,7 +192,8 @@ export default function DocumentsPage() {
   );
 
   if (loading) return <LoadingState label="Loading documents…" />;
-  if (loadError) return <ErrorState message={loadError} retry={() => setAttempt((n) => n + 1)} />;
+  if (loadError)
+    return <ErrorState message={loadError} retry={() => setAttempt((n) => n + 1)} />;
 
   return (
     <div className="page-content">
@@ -354,7 +355,9 @@ export default function DocumentsPage() {
                           ),
                         )
                         .catch((reason: unknown) => setError(errorMessage(reason)))
-                        .finally(() => setPending((ids) => ids.filter((id) => id !== document.id)));
+                        .finally(() =>
+                          setPending((ids) => ids.filter((id) => id !== document.id)),
+                        );
                     }}
                     size="sm"
                   >
@@ -385,12 +388,18 @@ export default function DocumentsPage() {
                       ),
                     )
                     .catch((reason: unknown) => setError(errorMessage(reason)))
-                    .finally(() => setPending((ids) => ids.filter((id) => id !== document.id)));
+                    .finally(() =>
+                      setPending((ids) => ids.filter((id) => id !== document.id)),
+                    );
                 }}
                 size="icon"
                 variant="ghost"
               >
-                {pending.includes(document.id) || document.status === "DELETING" ? <LoaderCircle className="spin" size={16} /> : <Trash2 size={16} />}
+                {pending.includes(document.id) || document.status === "DELETING" ? (
+                  <LoaderCircle className="spin" size={16} />
+                ) : (
+                  <Trash2 size={16} />
+                )}
               </Button>
             </div>
           ))}

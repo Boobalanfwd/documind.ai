@@ -29,9 +29,15 @@ export default function WorkspaceHome() {
         setDocuments(docs.items);
         setConversations(chats.items);
       })
-      .catch((reason: unknown) => { if (alive) setError(errorMessage(reason)); })
-      .finally(() => { if (alive) setLoading(false); });
-    return () => { alive = false; };
+      .catch((reason: unknown) => {
+        if (alive) setError(errorMessage(reason));
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
   }, [activeWorkspace?.id, attempt]);
   if (loading) return <LoadingState label="Loading overview…" />;
   if (error) return <ErrorState message={error} retry={() => setAttempt((n) => n + 1)} />;
