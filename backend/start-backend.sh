@@ -4,6 +4,7 @@ set -u
 port=${PORT:-8000}
 # On the combined Render service, avoid persisting dependency caches at runtime.
 export UV_NO_CACHE=1
+export UV_NO_SYNC=1
 export PYTHONDONTWRITEBYTECODE=1
 export MALLOC_ARENA_MAX=${MALLOC_ARENA_MAX:-2}
 celery=(celery -A documind.infrastructure.celery_app:celery_app)
