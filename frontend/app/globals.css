@@ -3917,3 +3917,39 @@ body {
     width: auto;
   }
 }
+
+.chat-page .history-new-chat {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 10px 8px;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--chat-text);
+  text-align: left;
+}
+.chat-page .history-new-chat:hover {
+  background: var(--chat-hover);
+}
+.chat-page .history-new-chat:disabled {
+  opacity: 0.5;
+}
+.chat-page .chat-history-header .icon-button:last-child {
+  display: none;
+}
+@media (min-width: 701px) {
+  .chat-page .chat-split.history-collapsed {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .chat-page .history-collapsed .chat-history {
+    display: none;
+  }
+}
+@media (max-width: 700px) {
+  .chat-page .history-collapse,
+  .chat-page .history-expand {
+    display: none;
+  }
+}
