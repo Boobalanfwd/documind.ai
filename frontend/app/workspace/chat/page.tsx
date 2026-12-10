@@ -282,9 +282,11 @@ function WorkspaceChat() {
   }, [openConversation, newConversation]);
 
   useEffect(() => {
-    window.dispatchEvent(new CustomEvent("documind:chat-state", {
-      detail: { conversations, conversationId, busy, loading, loadFailed },
-    }));
+    window.dispatchEvent(
+      new CustomEvent("documind:chat-state", {
+        detail: { conversations, conversationId, busy, loading, loadFailed },
+      }),
+    );
   }, [conversations, conversationId, busy, loading, loadFailed]);
 
   async function submitQuestion(event: FormEvent<HTMLFormElement>) {
@@ -464,9 +466,7 @@ function WorkspaceChat() {
                 <span className="chat-empty-icon">
                   <Bot size={26} />
                 </span>
-                <h2>
-                  What can I help you understand?
-                </h2>
+                <h2>What can I help you understand?</h2>
                 <p>
                   Choose one or more indexed documents, then ask a question. Answers
                   include evidence links when the source supports them.
@@ -564,126 +564,129 @@ function WorkspaceChat() {
           </div>
           <div className="composer-area">
             {docsOpen && (
-              <div className="source-picker composer-source-panel" id="composer-source-panel">
-              <button
-                aria-expanded={docsOpen}
-                className="source-picker-title"
-                onClick={() => setDocsOpen(false)}
-                type="button"
+              <div
+                className="source-picker composer-source-panel"
+                id="composer-source-panel"
               >
-                <span>
-                  <FileText size={16} /> Sources <b>{selectedIds.length}</b>
-                </span>
-                <ChevronDown className={docsOpen ? "" : "rotated"} size={16} />
-              </button>
-              {docsOpen && (
-                <>
-                  <label className="search-field source-search">
-                    <Search size={14} />
-                    <input
-                      aria-label="Search source documents"
-                      placeholder="Find a document"
-                      onChange={(event) => setSourceSearch(event.target.value)}
-                      value={sourceSearch}
-                    />
-                  </label>
-                  {selectedIds.length >= MAX_SELECTED_SOURCES && (
-                    <p className="source-empty">You can select up to 20 sources.</p>
-                  )}
-                  <div className="source-list">
-                    {visibleDocuments.map((document) => (
-                      <label className="source-option" key={document.id}>
-                        <input
-                          checked={selectedIds.includes(document.id)}
-                          disabled={
-                            busy ||
-                            (selectedIds.length >= MAX_SELECTED_SOURCES &&
-                              !selectedIds.includes(document.id))
-                          }
-                          onChange={(event) =>
-                            setSelectedIds((ids) =>
-                              event.target.checked
-                                ? [...ids, document.id]
-                                : ids.filter((id) => id !== document.id),
-                            )
-                          }
-                          type="checkbox"
-                        />
-                        <span className="file-icon">
-                          <FileText size={14} />
-                        </span>
-                        <span>
-                          <strong>{document.filename}</strong>
-                          <small>{document.chunk_count ?? 0} sections</small>
-                        </span>
-                      </label>
-                    ))}
-                    {!loading && visibleDocuments.length === 0 && (
-                      <p className="source-empty">
-                        {indexedDocuments.length ? (
-                          "No matching documents."
-                        ) : (
-                          <>
-                            No indexed files yet.{" "}
-                            <Link href="/workspace/documents">Open Documents</Link>
-                          </>
-                        )}
-                      </p>
+                <button
+                  aria-expanded={docsOpen}
+                  className="source-picker-title"
+                  onClick={() => setDocsOpen(false)}
+                  type="button"
+                >
+                  <span>
+                    <FileText size={16} /> Sources <b>{selectedIds.length}</b>
+                  </span>
+                  <ChevronDown className={docsOpen ? "" : "rotated"} size={16} />
+                </button>
+                {docsOpen && (
+                  <>
+                    <label className="search-field source-search">
+                      <Search size={14} />
+                      <input
+                        aria-label="Search source documents"
+                        placeholder="Find a document"
+                        onChange={(event) => setSourceSearch(event.target.value)}
+                        value={sourceSearch}
+                      />
+                    </label>
+                    {selectedIds.length >= MAX_SELECTED_SOURCES && (
+                      <p className="source-empty">You can select up to 20 sources.</p>
                     )}
-                  </div>
-                </>
-              )}
-            </div>
-              )}
-          <form className="chat-composer" onSubmit={submitQuestion}>
-            <label className="visually-hidden" htmlFor="question">
-              Ask your documents
-            </label>
-            <textarea
-              id="question"
-              maxLength={6000}
-              onChange={(event) => setQuestion(event.target.value)}
-              onKeyDown={(event) => {
-                if (
-                  event.key === "Enter" &&
-                  !event.shiftKey &&
-                  !event.nativeEvent.isComposing
-                ) {
-                  event.preventDefault();
-                  event.currentTarget.form?.requestSubmit();
-                }
-              }}
-              placeholder="Ask a question about your documents…"
-              rows={2}
-              value={question}
-            />
-            <div className="composer-footer">
-              <button
-                aria-controls="composer-source-panel"
-                aria-expanded={docsOpen}
-                className="composer-sources"
-                type="button"
-                onClick={() => {
-                  setDocsOpen((open) => !open);
-                }}
-              >
-                <FileText size={16} /> {selectedIds.length} sources
-              </button>
-              <Button
-                aria-label="Send question"
-                disabled={busy || !question.trim() || !selectedIds.length}
-                size="sm"
-                type="submit"
-                variant="primary"
-              >
-                {answering ? (
-                  <LoaderCircle className="spin" size={15} />
-                ) : (
-                  <ArrowUp size={16} />
+                    <div className="source-list">
+                      {visibleDocuments.map((document) => (
+                        <label className="source-option" key={document.id}>
+                          <input
+                            checked={selectedIds.includes(document.id)}
+                            disabled={
+                              busy ||
+                              (selectedIds.length >= MAX_SELECTED_SOURCES &&
+                                !selectedIds.includes(document.id))
+                            }
+                            onChange={(event) =>
+                              setSelectedIds((ids) =>
+                                event.target.checked
+                                  ? [...ids, document.id]
+                                  : ids.filter((id) => id !== document.id),
+                              )
+                            }
+                            type="checkbox"
+                          />
+                          <span className="file-icon">
+                            <FileText size={14} />
+                          </span>
+                          <span>
+                            <strong>{document.filename}</strong>
+                            <small>{document.chunk_count ?? 0} sections</small>
+                          </span>
+                        </label>
+                      ))}
+                      {!loading && visibleDocuments.length === 0 && (
+                        <p className="source-empty">
+                          {indexedDocuments.length ? (
+                            "No matching documents."
+                          ) : (
+                            <>
+                              No indexed files yet.{" "}
+                              <Link href="/workspace/documents">Open Documents</Link>
+                            </>
+                          )}
+                        </p>
+                      )}
+                    </div>
+                  </>
                 )}
-              </Button>
-            </div>
-          </form>
+              </div>
+            )}
+            <form className="chat-composer" onSubmit={submitQuestion}>
+              <label className="visually-hidden" htmlFor="question">
+                Ask your documents
+              </label>
+              <textarea
+                id="question"
+                maxLength={6000}
+                onChange={(event) => setQuestion(event.target.value)}
+                onKeyDown={(event) => {
+                  if (
+                    event.key === "Enter" &&
+                    !event.shiftKey &&
+                    !event.nativeEvent.isComposing
+                  ) {
+                    event.preventDefault();
+                    event.currentTarget.form?.requestSubmit();
+                  }
+                }}
+                placeholder="Ask a question about your documents…"
+                rows={2}
+                value={question}
+              />
+              <div className="composer-footer">
+                <button
+                  aria-controls="composer-source-panel"
+                  aria-expanded={docsOpen}
+                  className="composer-sources"
+                  type="button"
+                  onClick={() => {
+                    setDocsOpen((open) => !open);
+                  }}
+                >
+                  <FileText size={16} /> {selectedIds.length} sources
+                </button>
+                <Button
+                  aria-label="Send question"
+                  disabled={busy || !question.trim() || !selectedIds.length}
+                  size="sm"
+                  type="submit"
+                  variant="primary"
+                >
+                  {answering ? (
+                    <LoaderCircle className="spin" size={15} />
+                  ) : (
+                    <ArrowUp size={16} />
+                  )}
+                </Button>
+              </div>
+            </form>
           </div>
           <p className="chat-disclaimer">
             DocuMind can make mistakes. Check the cited sources.
