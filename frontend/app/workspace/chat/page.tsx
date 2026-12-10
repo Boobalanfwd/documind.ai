@@ -11,8 +11,6 @@ import {
   FileText,
   LoaderCircle,
   PanelRightClose,
-  Plus,
-  PanelLeft,
   Search,
   ShieldCheck,
   ThumbsDown,
@@ -176,14 +174,11 @@ function WorkspaceChat() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [switching, setSwitching] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [historyCollapsed, setHistoryCollapsed] = useState(false);
   const [ratings, setRatings] = useState<Record<string, -1 | 1>>({});
   const [error, setError] = useState("");
   const [activeCitation, setActiveCitation] = useState<Citation | null>(null);
   const [copiedId, setCopiedId] = useState("");
   const [docsOpen, setDocsOpen] = useState(false);
-  const [search, setSearch] = useState("");
   const [sourceSearch, setSourceSearch] = useState("");
   const messageList = useRef<HTMLDivElement>(null);
   const busy = loading || switching || answering || loadFailed;
@@ -253,30 +248,46 @@ function WorkspaceChat() {
     if (list) list.scrollTop = list.scrollHeight;
   }, [messages]);
 
-  async function openConversation(id: string) {
+  const openConversation = useCallback(async (id: string) => {
     if (busy || id === conversationId) return;
     setSwitching(true);
     setError("");
     try {
       await loadConversation(id);
-      setSidebarOpen(false);
     } catch (reason) {
       setError(errorMessage(reason));
     } finally {
       setSwitching(false);
     }
-  }
+  }, [busy, conversationId, loadConversation]);
 
-  function newConversation() {
+  const newConversation = useCallback(() => {
     if (busy) return;
     setConversationId("");
     setMessages([]);
     setQuestion("");
     setActiveCitation(null);
-    setSidebarOpen(false);
     setError("");
     window.history.replaceState(null, "", "/workspace/chat");
-  }
+  }, [busy]);
+
+  useEffect(() => {
+    function navigate(event: Event) {
+      const id = (event as CustomEvent<string>).detail;
+      if (id) void openConversation(id);
+      else newConversation();
+    }
+    window.addEventListener("documind:chat-navigate", navigate);
+    return () => window.removeEventListener("documind:chat-navigate", navigate);
+  }, [openConversation, newConversation]);
+
+  useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent("documind:chat-state", {
+        detail: { conversations, conversationId, busy, loading, loadFailed },
+      }),
+    );
+  }, [conversations, conversationId, busy, loading, loadFailed]);
 
   async function submitQuestion(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -381,169 +392,15 @@ function WorkspaceChat() {
     }
   }
 
-  const visibleConversations = [...conversations]
-    .sort((left, right) => right.updated_at.localeCompare(left.updated_at))
-    .filter((item) =>
-      (item.title || "New conversation")
-        .toLowerCase()
-        .includes(search.trim().toLowerCase()),
-    );
   const visibleDocuments = indexedDocuments.filter((item) =>
     item.filename.toLowerCase().includes(sourceSearch.trim().toLowerCase()),
   );
   return (
     <div className="page-content chat-page">
-      <div
-        className={`chat-split ${activeCitation ? "with-source-preview" : ""} ${historyCollapsed ? "history-collapsed" : ""}`}
-      >
-        <button
-          aria-controls="chat-history"
-          aria-expanded={sidebarOpen}
-          className="chat-sidebar-toggle"
-          onClick={() => setSidebarOpen((open) => !open)}
-          type="button"
-        >
-          <PanelLeft size={18} /> Chats and sources <ChevronDown size={16} />
-        </button>
-        <aside
-          className={`chat-history ${sidebarOpen ? "chat-history-open" : ""}`}
-          id="chat-history"
-        >
-          <div className="chat-history-header">
-            <h2>Your chats</h2>
-            <button
-              aria-label="Collapse conversation history"
-              className="icon-button history-collapse"
-              onClick={() => setHistoryCollapsed(true)}
-              type="button"
-            >
-              <PanelLeft size={17} />
-            </button>
-          </div>
-          <button
-            className="history-new-chat"
-            disabled={busy}
-            onClick={newConversation}
-            type="button"
-          >
-            <Plus size={18} /> New chat
-          </button>
-          <label className="search-field history-search">
-            <Search size={15} />
-            <input
-              aria-label="Search conversation history"
-              placeholder="Search chats"
-              onChange={(event) => setSearch(event.target.value)}
-              value={search}
-            />
-          </label>
-          <div className="history-list">
-            {visibleConversations.map((chat) => (
-              <button
-                aria-current={conversationId === chat.id ? "page" : undefined}
-                className={conversationId === chat.id ? "selected" : ""}
-                key={chat.id}
-                disabled={busy}
-                onClick={() => void openConversation(chat.id)}
-                type="button"
-              >
-                <span className="history-item-copy">
-                  <strong title={chat.title || "New conversation"}>
-                    {chat.title || "New conversation"}
-                  </strong>
-                </span>
-              </button>
-            ))}
-            {!loading && !visibleConversations.length && (
-              <span className="muted history-empty">
-                {conversations.length ? "No matching chats." : "No conversations yet."}
-              </span>
-            )}
-          </div>
-          <div className="source-picker">
-            <button
-              aria-expanded={docsOpen}
-              className="source-picker-title"
-              onClick={() => setDocsOpen(!docsOpen)}
-              type="button"
-            >
-              <span>
-                <FileText size={16} /> Sources <b>{selectedIds.length}</b>
-              </span>
-              <ChevronDown className={docsOpen ? "" : "rotated"} size={16} />
-            </button>
-            {docsOpen && (
-              <>
-                <label className="search-field source-search">
-                  <Search size={14} />
-                  <input
-                    aria-label="Search source documents"
-                    placeholder="Find a document"
-                    onChange={(event) => setSourceSearch(event.target.value)}
-                    value={sourceSearch}
-                  />
-                </label>
-                {selectedIds.length >= MAX_SELECTED_SOURCES && (
-                  <p className="source-empty">You can select up to 20 sources.</p>
-                )}
-                <div className="source-list">
-                  {visibleDocuments.map((document) => (
-                    <label className="source-option" key={document.id}>
-                      <input
-                        checked={selectedIds.includes(document.id)}
-                        disabled={
-                          busy ||
-                          (selectedIds.length >= MAX_SELECTED_SOURCES &&
-                            !selectedIds.includes(document.id))
-                        }
-                        onChange={(event) =>
-                          setSelectedIds((ids) =>
-                            event.target.checked
-                              ? [...ids, document.id]
-                              : ids.filter((id) => id !== document.id),
-                          )
-                        }
-                        type="checkbox"
-                      />
-                      <span className="file-icon">
-                        <FileText size={14} />
-                      </span>
-                      <span>
-                        <strong>{document.filename}</strong>
-                        <small>{document.chunk_count ?? 0} sections</small>
-                      </span>
-                    </label>
-                  ))}
-                  {!loading && visibleDocuments.length === 0 && (
-                    <p className="source-empty">
-                      {indexedDocuments.length ? (
-                        "No matching documents."
-                      ) : (
-                        <>
-                          No indexed files yet.{" "}
-                          <Link href="/workspace/documents">Open Documents</Link>
-                        </>
-                      )}
-                    </p>
-                  )}
-                </div>
-              </>
-            )}
-          </div>
-        </aside>
+      <div className={`chat-split ${activeCitation ? "with-source-preview" : ""}`}>
         <section aria-label="AI conversation" className="chat-panel">
           <div className="conversation-topline">
             <div>
-              {historyCollapsed && (
-                <button
-                  aria-label="Show conversation history"
-                  className="icon-button history-expand"
-                  onClick={() => setHistoryCollapsed(false)}
-                  type="button"
-                >
-                  <PanelLeft size={18} />
-                </button>
-              )}
               <span className="online-dot" />
               <span>
                 Grounded in {selectedIds.length} selected{" "}
@@ -607,9 +464,7 @@ function WorkspaceChat() {
                 <span className="chat-empty-icon">
                   <Bot size={26} />
                 </span>
-                <h2>
-                  What can I help you understand?
-                </h2>
+                <h2>What can I help you understand?</h2>
                 <p>
                   Choose one or more indexed documents, then ask a question. Answers
                   include evidence links when the source supports them.
@@ -705,55 +560,132 @@ function WorkspaceChat() {
               ),
             )}
           </div>
-          <form className="chat-composer" onSubmit={submitQuestion}>
-            <label className="visually-hidden" htmlFor="question">
-              Ask your documents
-            </label>
-            <textarea
-              id="question"
-              maxLength={6000}
-              onChange={(event) => setQuestion(event.target.value)}
-              onKeyDown={(event) => {
-                if (
-                  event.key === "Enter" &&
-                  !event.shiftKey &&
-                  !event.nativeEvent.isComposing
-                ) {
-                  event.preventDefault();
-                  event.currentTarget.form?.requestSubmit();
-                }
-              }}
-              placeholder="Ask a question about your documents…"
-              rows={2}
-              value={question}
-            />
-            <div className="composer-footer">
-              <button
-                className="composer-sources"
-                type="button"
-                onClick={() => {
-                  setDocsOpen(true);
-                  setHistoryCollapsed(false);
-                  setSidebarOpen(true);
-                }}
+          <div className="composer-area">
+            {docsOpen && (
+              <div
+                className="source-picker composer-source-panel"
+                id="composer-source-panel"
               >
-                <FileText size={16} /> {selectedIds.length} sources
-              </button>
-              <Button
-                aria-label="Send question"
-                disabled={busy || !question.trim() || !selectedIds.length}
-                size="sm"
-                type="submit"
-                variant="primary"
-              >
-                {answering ? (
-                  <LoaderCircle className="spin" size={15} />
-                ) : (
-                  <ArrowUp size={16} />
+                <button
+                  aria-expanded={docsOpen}
+                  className="source-picker-title"
+                  onClick={() => setDocsOpen(false)}
+                  type="button"
+                >
+                  <span>
+                    <FileText size={16} /> Sources <b>{selectedIds.length}</b>
+                  </span>
+                  <ChevronDown className={docsOpen ? "" : "rotated"} size={16} />
+                </button>
+                {docsOpen && (
+                  <>
+                    <label className="search-field source-search">
+                      <Search size={14} />
+                      <input
+                        aria-label="Search source documents"
+                        placeholder="Find a document"
+                        onChange={(event) => setSourceSearch(event.target.value)}
+                        value={sourceSearch}
+                      />
+                    </label>
+                    {selectedIds.length >= MAX_SELECTED_SOURCES && (
+                      <p className="source-empty">You can select up to 20 sources.</p>
+                    )}
+                    <div className="source-list">
+                      {visibleDocuments.map((document) => (
+                        <label className="source-option" key={document.id}>
+                          <input
+                            checked={selectedIds.includes(document.id)}
+                            disabled={
+                              busy ||
+                              (selectedIds.length >= MAX_SELECTED_SOURCES &&
+                                !selectedIds.includes(document.id))
+                            }
+                            onChange={(event) =>
+                              setSelectedIds((ids) =>
+                                event.target.checked
+                                  ? [...ids, document.id]
+                                  : ids.filter((id) => id !== document.id),
+                              )
+                            }
+                            type="checkbox"
+                          />
+                          <span className="file-icon">
+                            <FileText size={14} />
+                          </span>
+                          <span>
+                            <strong>{document.filename}</strong>
+                            <small>{document.chunk_count ?? 0} sections</small>
+                          </span>
+                        </label>
+                      ))}
+                      {!loading && visibleDocuments.length === 0 && (
+                        <p className="source-empty">
+                          {indexedDocuments.length ? (
+                            "No matching documents."
+                          ) : (
+                            <>
+                              No indexed files yet.{" "}
+                              <Link href="/workspace/documents">Open Documents</Link>
+                            </>
+                          )}
+                        </p>
+                      )}
+                    </div>
+                  </>
                 )}
-              </Button>
-            </div>
-          </form>
+              </div>
+            )}
+            <form className="chat-composer" onSubmit={submitQuestion}>
+              <label className="visually-hidden" htmlFor="question">
+                Ask your documents
+              </label>
+              <textarea
+                id="question"
+                maxLength={6000}
+                onChange={(event) => setQuestion(event.target.value)}
+                onKeyDown={(event) => {
+                  if (
+                    event.key === "Enter" &&
+                    !event.shiftKey &&
+                    !event.nativeEvent.isComposing
+                  ) {
+                    event.preventDefault();
+                    event.currentTarget.form?.requestSubmit();
+                  }
+                }}
+                placeholder="Ask a question about your documents…"
+                rows={2}
+                value={question}
+              />
+              <div className="composer-footer">
+                <button
+                  aria-controls="composer-source-panel"
+                  aria-expanded={docsOpen}
+                  className="composer-sources"
+                  type="button"
+                  onClick={() => {
+                    setDocsOpen((open) => !open);
+                  }}
+                >
+                  <FileText size={16} /> {selectedIds.length} sources
+                </button>
+                <Button
+                  aria-label="Send question"
+                  disabled={busy || !question.trim() || !selectedIds.length}
+                  size="sm"
+                  type="submit"
+                  variant="primary"
+                >
+                  {answering ? (
+                    <LoaderCircle className="spin" size={15} />
+                  ) : (
+                    <ArrowUp size={16} />
+                  )}
+                </Button>
+              </div>
+            </form>
+          </div>
           <p className="chat-disclaimer">
             DocuMind can make mistakes. Check the cited sources.
           </p>
