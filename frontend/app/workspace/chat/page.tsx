@@ -13,6 +13,7 @@ import {
   MessageSquarePlus,
   PanelRightClose,
   Plus,
+  PanelLeft,
   Search,
   ShieldCheck,
   ThumbsDown,
@@ -181,7 +182,7 @@ function WorkspaceChat() {
   const [error, setError] = useState("");
   const [activeCitation, setActiveCitation] = useState<Citation | null>(null);
   const [copiedId, setCopiedId] = useState("");
-  const [docsOpen, setDocsOpen] = useState(true);
+  const [docsOpen, setDocsOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [sourceSearch, setSourceSearch] = useState("");
   const messageList = useRef<HTMLDivElement>(null);
@@ -266,27 +267,15 @@ function WorkspaceChat() {
     }
   }
 
-  async function newConversation() {
+  function newConversation() {
     if (busy) return;
-    setSwitching(true);
-    try {
-      const created = await api<Conversation>("/conversations", {
-        method: "POST",
-        body: JSON.stringify({ title: "New conversation" }),
-      });
-      setConversations((items) => [created, ...items]);
-      setConversationId(created.id);
-      setMessages([]);
-      setQuestion("");
-      setActiveCitation(null);
-      setSidebarOpen(false);
-      setError("");
-      window.history.replaceState(null, "", `/workspace/chat?conversation=${created.id}`);
-    } catch (reason) {
-      setError(errorMessage(reason));
-    } finally {
-      setSwitching(false);
-    }
+    setConversationId("");
+    setMessages([]);
+    setQuestion("");
+    setActiveCitation(null);
+    setSidebarOpen(false);
+    setError("");
+    window.history.replaceState(null, "", "/workspace/chat");
   }
 
   async function submitQuestion(event: FormEvent<HTMLFormElement>) {
@@ -392,11 +381,13 @@ function WorkspaceChat() {
     }
   }
 
-  const visibleConversations = conversations.filter((item) =>
+  const visibleConversations = [...conversations]
+    .sort((left, right) => right.updated_at.localeCompare(left.updated_at))
+    .filter((item) =>
     (item.title || "New conversation")
       .toLowerCase()
       .includes(search.trim().toLowerCase()),
-  );
+    );
   const visibleDocuments = indexedDocuments.filter((item) =>
     item.filename.toLowerCase().includes(sourceSearch.trim().toLowerCase()),
   );
@@ -411,7 +402,7 @@ function WorkspaceChat() {
         </div>
         <Button
           disabled={busy}
-          onClick={() => void newConversation()}
+          onClick={newConversation}
           variant="secondary"
         >
           <MessageSquarePlus size={17} /> New chat
@@ -425,7 +416,7 @@ function WorkspaceChat() {
           onClick={() => setSidebarOpen((open) => !open)}
           type="button"
         >
-          Chats and sources <ChevronDown size={16} />
+          <PanelLeft size={18} /> Chats and sources <ChevronDown size={16} />
         </button>
         <aside
           className={`chat-history ${sidebarOpen ? "chat-history-open" : ""}`}
@@ -433,13 +424,13 @@ function WorkspaceChat() {
         >
           <div className="chat-history-header">
             <div>
-              <h2>Conversation history</h2>
+              <h2>Your chats</h2>
             </div>
             <button
               aria-label="Start a new chat"
               className="icon-button"
               disabled={busy}
-              onClick={() => void newConversation()}
+              onClick={newConversation}
               type="button"
             >
               <Plus size={17} />
@@ -464,12 +455,10 @@ function WorkspaceChat() {
                 onClick={() => void openConversation(chat.id)}
                 type="button"
               >
-                <span>
-                  <MessageSquarePlus size={15} />
-                </span>
                 <span className="history-item-copy">
-                  <strong>{chat.title || "New conversation"}</strong>
-                  <small>{new Date(chat.updated_at).toLocaleDateString()}</small>
+                  <strong title={chat.title || "New conversation"}>
+                    {chat.title || "New conversation"}
+                  </strong>
                 </span>
               </button>
             ))}
@@ -560,7 +549,8 @@ function WorkspaceChat() {
               </span>
             </div>
             <span className="conversation-id">
-              {conversationId ? "Saved conversation" : "New conversation"}
+              {conversations.find((chat) => chat.id === conversationId)?.title ||
+                "New conversation"}
             </span>
           </div>
           {(error || loadFailed) && (
@@ -616,9 +606,7 @@ function WorkspaceChat() {
                   <Bot size={26} />
                 </span>
                 <h2>
-                  What would you like
-                  <br />
-                  to understand?
+                  What can I help you understand?
                 </h2>
                 <p>
                   Choose one or more indexed documents, then ask a question. Answers
@@ -649,7 +637,7 @@ function WorkspaceChat() {
                 <article className="assistant-message" key={message.id}>
                   <div className="assistant-avatar">
                     <span className="brand-mark">D</span>
-                    <strong>AI Assistant</strong>
+                    <strong>DocuMind</strong>
                   </div>
                   {message.pending ? (
                     <div className="chat-thinking" role="status" aria-live="polite">
@@ -738,14 +726,19 @@ function WorkspaceChat() {
               value={question}
             />
             <div className="composer-footer">
-              <span>
-                <ShieldCheck size={14} />{" "}
-                {selectedIds.length
-                  ? "Answers cite selected sources"
-                  : "Select an indexed source to ask a question"}
-              </span>
+              <button
+                className="composer-sources"
+                type="button"
+                onClick={() => {
+                  setDocsOpen(true);
+                  setSidebarOpen(true);
+                }}
+              >
+                <FileText size={16} /> {selectedIds.length} sources
+              </button>
               <Button
                 disabled={busy || !question.trim() || !selectedIds.length}
+                aria-label="Send question"
                 size="sm"
                 type="submit"
                 variant="primary"
@@ -754,11 +747,11 @@ function WorkspaceChat() {
                   <LoaderCircle className="spin" size={15} />
                 ) : (
                   <ArrowUp size={16} />
-                )}{" "}
-                Ask
+                )}
               </Button>
             </div>
           </form>
+          <p className="chat-disclaimer">DocuMind can make mistakes. Check the cited sources.</p>
         </section>
         {activeCitation && (
           <aside aria-label="Source preview" className="source-preview">
