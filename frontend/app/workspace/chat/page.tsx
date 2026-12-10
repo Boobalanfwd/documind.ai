@@ -397,9 +397,7 @@ function WorkspaceChat() {
   );
   return (
     <div className="page-content chat-page">
-      <div
-        className={`chat-split ${activeCitation ? "with-source-preview" : ""}`}
-      >
+      <div className={`chat-split ${activeCitation ? "with-source-preview" : ""}`}>
         <section aria-label="AI conversation" className="chat-panel">
           <div className="conversation-topline">
             <div>
