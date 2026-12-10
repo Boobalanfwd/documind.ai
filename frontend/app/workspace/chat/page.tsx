@@ -384,7 +384,9 @@ function WorkspaceChat() {
   const visibleConversations = [...conversations]
     .sort((left, right) => right.updated_at.localeCompare(left.updated_at))
     .filter((item) =>
-      (item.title || "New conversation").toLowerCase().includes(search.trim().toLowerCase()),
+      (item.title || "New conversation")
+        .toLowerCase()
+        .includes(search.trim().toLowerCase()),
     );
   const visibleDocuments = indexedDocuments.filter((item) =>
     item.filename.toLowerCase().includes(sourceSearch.trim().toLowerCase()),
@@ -416,15 +418,6 @@ function WorkspaceChat() {
               type="button"
             >
               <PanelLeft size={17} />
-            </button>
-            <button
-              aria-label="Start a new chat"
-              className="icon-button"
-              disabled={busy}
-              onClick={newConversation}
-              type="button"
-            >
-              <Plus size={17} />
             </button>
           </div>
           <button
@@ -747,8 +740,8 @@ function WorkspaceChat() {
                 <FileText size={16} /> {selectedIds.length} sources
               </button>
               <Button
-                disabled={busy || !question.trim() || !selectedIds.length}
                 aria-label="Send question"
+                disabled={busy || !question.trim() || !selectedIds.length}
                 size="sm"
                 type="submit"
                 variant="primary"
