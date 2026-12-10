@@ -10,7 +10,6 @@ import {
   CircleAlert,
   FileText,
   LoaderCircle,
-  MessageSquarePlus,
   PanelRightClose,
   Plus,
   PanelLeft,
@@ -178,6 +177,7 @@ function WorkspaceChat() {
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [switching, setSwitching] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [historyCollapsed, setHistoryCollapsed] = useState(false);
   const [ratings, setRatings] = useState<Record<string, -1 | 1>>({});
   const [error, setError] = useState("");
   const [activeCitation, setActiveCitation] = useState<Citation | null>(null);
@@ -384,31 +384,16 @@ function WorkspaceChat() {
   const visibleConversations = [...conversations]
     .sort((left, right) => right.updated_at.localeCompare(left.updated_at))
     .filter((item) =>
-    (item.title || "New conversation")
-      .toLowerCase()
-      .includes(search.trim().toLowerCase()),
+      (item.title || "New conversation").toLowerCase().includes(search.trim().toLowerCase()),
     );
   const visibleDocuments = indexedDocuments.filter((item) =>
     item.filename.toLowerCase().includes(sourceSearch.trim().toLowerCase()),
   );
   return (
     <div className="page-content chat-page">
-      <div className="page-heading chat-heading">
-        <div>
-          <h1>AI workspace</h1>
-          <p className="muted">
-            Ask questions and inspect the sources behind each answer.
-          </p>
-        </div>
-        <Button
-          disabled={busy}
-          onClick={newConversation}
-          variant="secondary"
-        >
-          <MessageSquarePlus size={17} /> New chat
-        </Button>
-      </div>
-      <div className={`chat-split ${activeCitation ? "with-source-preview" : ""}`}>
+      <div
+        className={`chat-split ${activeCitation ? "with-source-preview" : ""} ${historyCollapsed ? "history-collapsed" : ""}`}
+      >
         <button
           aria-controls="chat-history"
           aria-expanded={sidebarOpen}
@@ -423,9 +408,15 @@ function WorkspaceChat() {
           id="chat-history"
         >
           <div className="chat-history-header">
-            <div>
-              <h2>Your chats</h2>
-            </div>
+            <h2>Your chats</h2>
+            <button
+              aria-label="Collapse conversation history"
+              className="icon-button history-collapse"
+              onClick={() => setHistoryCollapsed(true)}
+              type="button"
+            >
+              <PanelLeft size={17} />
+            </button>
             <button
               aria-label="Start a new chat"
               className="icon-button"
@@ -436,6 +427,14 @@ function WorkspaceChat() {
               <Plus size={17} />
             </button>
           </div>
+          <button
+            className="history-new-chat"
+            disabled={busy}
+            onClick={newConversation}
+            type="button"
+          >
+            <Plus size={18} /> New chat
+          </button>
           <label className="search-field history-search">
             <Search size={15} />
             <input
@@ -542,6 +541,16 @@ function WorkspaceChat() {
         <section aria-label="AI conversation" className="chat-panel">
           <div className="conversation-topline">
             <div>
+              {historyCollapsed && (
+                <button
+                  aria-label="Show conversation history"
+                  className="icon-button history-expand"
+                  onClick={() => setHistoryCollapsed(false)}
+                  type="button"
+                >
+                  <PanelLeft size={18} />
+                </button>
+              )}
               <span className="online-dot" />
               <span>
                 Grounded in {selectedIds.length} selected{" "}
@@ -731,6 +740,7 @@ function WorkspaceChat() {
                 type="button"
                 onClick={() => {
                   setDocsOpen(true);
+                  setHistoryCollapsed(false);
                   setSidebarOpen(true);
                 }}
               >
@@ -751,7 +761,9 @@ function WorkspaceChat() {
               </Button>
             </div>
           </form>
-          <p className="chat-disclaimer">DocuMind can make mistakes. Check the cited sources.</p>
+          <p className="chat-disclaimer">
+            DocuMind can make mistakes. Check the cited sources.
+          </p>
         </section>
         {activeCitation && (
           <aside aria-label="Source preview" className="source-preview">
