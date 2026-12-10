@@ -3936,9 +3936,6 @@ body {
 .chat-page .history-new-chat:disabled {
   opacity: 0.5;
 }
-.chat-page .chat-history-header .icon-button:last-child {
-  display: none;
-}
 @media (min-width: 701px) {
   .chat-page .chat-split.history-collapsed {
     grid-template-columns: minmax(0, 1fr);
