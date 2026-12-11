@@ -4227,3 +4227,47 @@ body {
     margin-bottom: 12px;
   }
 }
+
+/* Conversation actions in the unified sidebar. */
+.unified-history-list > .unified-chat-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 8px;
+  padding: 0;
+  color: inherit;
+}
+.unified-chat-row:hover,
+.unified-chat-row:focus-within,
+.unified-chat-row:has([aria-current="page"]) {
+  background: var(--nav-hover);
+}
+.unified-history-list .unified-chat-title {
+  min-width: 0;
+  flex: 1;
+  background: transparent;
+}
+.unified-history-list .unified-chat-delete {
+  display: grid;
+  width: 32px;
+  min-height: 32px;
+  flex: 0 0 32px;
+  place-items: center;
+  margin-right: 3px;
+  padding: 0;
+  color: var(--text-soft);
+  opacity: 0;
+}
+.unified-chat-row:hover .unified-chat-delete,
+.unified-chat-row:focus-within .unified-chat-delete,
+.unified-chat-delete:disabled {
+  opacity: 1;
+}
+.unified-history-list .unified-chat-delete:hover {
+  color: var(--danger);
+}
+@media (hover: none) {
+  .unified-history-list .unified-chat-delete {
+    opacity: 1;
+  }
+}

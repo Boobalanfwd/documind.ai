@@ -292,6 +292,24 @@ class ApplicationRepository:
             ).fetchone()
             return dict(row) if row else None
 
+    async def delete_conversation(
+        self, conversation_id: str, user_id: str, workspace_id: str
+    ) -> bool:
+        async with await psycopg.AsyncConnection.connect(self.conninfo) as connection:
+            async with connection.transaction():
+                cursor = await connection.execute(
+                    """DELETE FROM conversations WHERE id=%s AND user_id=%s
+                    AND workspace_id=%s""",
+                    (conversation_id, user_id, workspace_id),
+                )
+                if cursor.rowcount != 1:
+                    return False
+                await self._audit(
+                    connection, user_id, workspace_id, "conversation.deleted", "conversation",
+                    conversation_id,
+                )
+                return True
+
     async def list_conversations(
         self, user_id: str, workspace_id: str, *, limit: int = 50, offset: int = 0
     ) -> list[dict[str, Any]]:

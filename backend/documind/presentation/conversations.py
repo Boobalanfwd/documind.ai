@@ -66,6 +66,19 @@ async def get_conversation(
     return conversation
 
 
+@router.delete("/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_conversation(
+    conversation_id: UUID,
+    user: dict[str, Any] = Depends(current_user),
+    workspace_id: str = Depends(workspace_context),
+) -> None:
+    deleted = await application_repository().delete_conversation(
+        str(conversation_id), str(user["id"]), workspace_id
+    )
+    if not deleted:
+        raise HTTPException(status_code=404, detail="conversation_not_found")
+
+
 @router.post("/{conversation_id}/messages", status_code=status.HTTP_201_CREATED)
 async def create_message(
     conversation_id: UUID,
