@@ -99,7 +99,9 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
 
   async function deleteChat(chat: Conversation) {
     if (deleting || (isChat && chatBusy)) return;
-    if (!window.confirm(`Delete "${chat.title || "New conversation"}"? This cannot be undone.`))
+    if (
+      !window.confirm(`Delete "${chat.title || "New conversation"}"? This cannot be undone.`)
+    )
       return;
     setDeleting(chat.id);
     setError("");
@@ -201,7 +203,9 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
               visibleChats.map((chat) => (
                 <div className="unified-chat-row" key={chat.id}>
                   <button
-                    aria-current={isChat && selectedChat === chat.id ? "page" : undefined}
+                    aria-current={
+                      isChat && selectedChat === chat.id ? "page" : undefined
+                    }
                     className="unified-chat-title"
                     disabled={Boolean(deleting) || (isChat && chatBusy)}
                     onClick={() => navigateChat(chat.id)}
