@@ -282,6 +282,23 @@ function WorkspaceChat() {
   }, [openConversation, newConversation]);
 
   useEffect(() => {
+    function deleted(event: Event) {
+      const id = (event as CustomEvent<string>).detail;
+      setConversations((items) => items.filter((item) => item.id !== id));
+      if (id === conversationId) {
+        setConversationId("");
+        setMessages([]);
+        setQuestion("");
+        setActiveCitation(null);
+        setError("");
+        window.history.replaceState(null, "", "/workspace/chat");
+      }
+    }
+    window.addEventListener("documind:chat-deleted", deleted);
+    return () => window.removeEventListener("documind:chat-deleted", deleted);
+  }, [conversationId]);
+
+  useEffect(() => {
     window.dispatchEvent(
       new CustomEvent("documind:chat-state", {
         detail: { conversations, conversationId, busy, loading, loadFailed },
