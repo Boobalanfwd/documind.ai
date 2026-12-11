@@ -5,7 +5,6 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   Activity,
   Bot,
-  ChevronDown,
   FileText,
   LayoutDashboard,
   LogOut,
@@ -13,6 +12,8 @@ import {
   PanelLeft,
   Plus,
   Search,
+  Trash2,
+  LoaderCircle,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/features/auth/auth-provider";
@@ -32,10 +33,9 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const isChat = pathname === "/workspace/chat";
-  const { user, workspaces, activeWorkspace, chooseWorkspace, signOut } = useAuth();
-  const [switcherOpen, setSwitcherOpen] = useState(false);
-  const [switching, setSwitching] = useState(false);
+  const { user, activeWorkspace, signOut } = useAuth();
   const [error, setError] = useState("");
+  const [deleting, setDeleting] = useState("");
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [chats, setChats] = useState<Conversation[]>([]);
@@ -88,12 +88,29 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   }, [activeWorkspace?.id, isChat, historyAttempt]);
 
   function navigateChat(id = "") {
-    if (isChat && chatBusy) return;
+    if (deleting || (isChat && chatBusy)) return;
     setMobileOpen(false);
     if (isChat) {
       window.dispatchEvent(new CustomEvent("documind:chat-navigate", { detail: id }));
     } else {
       router.push(id ? `/workspace/chat?conversation=${id}` : "/workspace/chat");
+    }
+  }
+
+  async function deleteChat(chat: Conversation) {
+    if (deleting || (isChat && chatBusy)) return;
+    if (!window.confirm(`Delete "${chat.title || "New conversation"}"? This cannot be undone.`))
+      return;
+    setDeleting(chat.id);
+    setError("");
+    try {
+      await api<void>(`/conversations/${chat.id}`, { method: "DELETE" });
+      setChats((items) => items.filter((item) => item.id !== chat.id));
+      window.dispatchEvent(new CustomEvent("documind:chat-deleted", { detail: chat.id }));
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      setDeleting("");
     }
   }
 
@@ -136,51 +153,12 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
         </button>
         <button
           className="unified-new-chat"
-          disabled={isChat && chatBusy}
+          disabled={Boolean(deleting) || (isChat && chatBusy)}
           onClick={() => navigateChat()}
           type="button"
         >
           <Plus size={18} /> New chat
         </button>
-        <div className="workspace-switcher-wrap">
-          <button
-            aria-expanded={switcherOpen}
-            className="workspace-switcher"
-            onClick={() => setSwitcherOpen(!switcherOpen)}
-            type="button"
-          >
-            <span className="workspace-avatar">
-              {activeWorkspace?.name.slice(0, 1).toUpperCase() ?? "W"}
-            </span>
-            <span className="workspace-switcher-copy">
-              <small>WORKSPACE</small>
-              <strong>{activeWorkspace?.name ?? "Select workspace"}</strong>
-            </span>
-            <ChevronDown size={16} />
-          </button>
-          {switcherOpen && (
-            <div className="workspace-menu" role="menu">
-              {workspaces.map((workspace) => (
-                <button
-                  disabled={switching}
-                  key={workspace.id}
-                  onClick={() => {
-                    setSwitching(true);
-                    setError("");
-                    void chooseWorkspace(workspace)
-                      .then(() => setSwitcherOpen(false))
-                      .catch(() => setError("Could not switch workspace. Please try again."))
-                      .finally(() => setSwitching(false));
-                  }}
-                  role="menuitem"
-                  type="button"
-                >
-                  {workspace.name}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
         <p className="nav-caption">WORKSPACE</p>
         <nav aria-label="Workspace navigation" className="side-nav">
           {links.map(({ href, label, icon: Icon }) => (
@@ -221,16 +199,32 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
               </div>
             ) : visibleChats.length ? (
               visibleChats.map((chat) => (
-                <button
-                  aria-current={isChat && selectedChat === chat.id ? "page" : undefined}
-                  disabled={isChat && chatBusy}
-                  key={chat.id}
-                  onClick={() => navigateChat(chat.id)}
-                  title={chat.title || "New conversation"}
-                  type="button"
-                >
-                  {chat.title || "New conversation"}
-                </button>
+                <div className="unified-chat-row" key={chat.id}>
+                  <button
+                    aria-current={isChat && selectedChat === chat.id ? "page" : undefined}
+                    className="unified-chat-title"
+                    disabled={Boolean(deleting) || (isChat && chatBusy)}
+                    onClick={() => navigateChat(chat.id)}
+                    title={chat.title || "New conversation"}
+                    type="button"
+                  >
+                    {chat.title || "New conversation"}
+                  </button>
+                  <button
+                    aria-label={`Delete ${chat.title || "conversation"}`}
+                    className="unified-chat-delete"
+                    disabled={Boolean(deleting) || (isChat && chatBusy)}
+                    onClick={() => void deleteChat(chat)}
+                    title="Delete chat"
+                    type="button"
+                  >
+                    {deleting === chat.id ? (
+                      <LoaderCircle className="spin" size={15} />
+                    ) : (
+                      <Trash2 size={15} />
+                    )}
+                  </button>
+                </div>
               ))
             ) : (
               <p>{search ? "No matching chats." : "No conversations yet."}</p>
@@ -269,7 +263,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
           <div className="mobile-brand">
             <span className="brand-mark">D</span>DocuMind AI
           </div>
-          <div className="topbar-workspace">{activeWorkspace?.name}</div>
+          <div className="topbar-workspace">DocuMind AI</div>
           <div className="topbar-actions">
             <span className="secure-indicator">
               <span /> Private workspace
@@ -286,11 +280,6 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
         <main className="workspace-main">
-          {switching && (
-            <div className="inline-error" role="status">
-              Switching workspace…
-            </div>
-          )}
           {error && (
             <div className="inline-error" role="alert">
               {error}
