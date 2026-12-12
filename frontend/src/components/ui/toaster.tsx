@@ -34,7 +34,11 @@ export function Toaster() {
     <div className="app-toaster" aria-label="Notifications">
       {notices.map((notice) => {
         const Icon =
-          notice.kind === "success" ? CheckCircle2 : notice.kind === "error" ? CircleAlert : Info;
+          notice.kind === "success"
+            ? CheckCircle2
+            : notice.kind === "error"
+              ? CircleAlert
+              : Info;
         return (
           <div
             className={`app-toast toast-${notice.kind}`}
@@ -45,7 +49,9 @@ export function Toaster() {
             <span>{notice.message}</span>
             <button
               aria-label="Dismiss notification"
-              onClick={() => setNotices((items) => items.filter((item) => item.id !== notice.id))}
+              onClick={() =>
+                setNotices((items) => items.filter((item) => item.id !== notice.id))
+              }
               type="button"
             >
               <X size={16} />
