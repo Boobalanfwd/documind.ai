@@ -153,7 +153,7 @@ export default function DocumentsPage() {
           ...items.filter((item) => item.id !== record.id),
         ]);
         setSelected(record);
-        toast("success", "Document uploaded. Processing will continue in the background.");
+        toast("success", "Document uploaded. Processing continues in the background.");
       } else {
         let detail = `upload_failed_${request.status}`;
         try {
@@ -266,9 +266,9 @@ export default function DocumentsPage() {
           <button
             onClick={() =>
               void load().catch((reason: unknown) => {
-                          setError(errorMessage(reason));
-                          toast("error", errorMessage(reason));
-                        })
+                setError(errorMessage(reason));
+                toast("error", errorMessage(reason));
+              })
             }
             type="button"
           >
@@ -364,9 +364,9 @@ export default function DocumentsPage() {
                           toast("info", "Document processing restarted.");
                         })
                         .catch((reason: unknown) => {
-                          setError(errorMessage(reason));
-                          toast("error", errorMessage(reason));
-                        })
+                      setError(errorMessage(reason));
+                      toast("error", errorMessage(reason));
+                    })
                         .finally(() =>
                           setPending((ids) => ids.filter((id) => id !== document.id)),
                         );
