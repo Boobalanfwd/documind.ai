@@ -150,6 +150,13 @@ async def logout(
     )
 
 
+@router.get("/session")
+async def session(user: dict[str, Any] = Depends(current_user)) -> dict[str, Any]:
+    public_user = {key: user[key] for key in ("id", "email", "is_active") if key in user}
+    workspaces = await application_repository().list_workspaces(str(user["id"]))
+    return {"user": public_user, "workspaces": workspaces}
+
+
 @router.get("/me")
 async def me(user: dict[str, Any] = Depends(current_user)) -> dict[str, Any]:
     return {key: user[key] for key in ("id", "email", "is_active", "created_at") if key in user}

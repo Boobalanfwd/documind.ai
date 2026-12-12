@@ -55,16 +55,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const version = sessionVersion.current;
     void (async () => {
       try {
-        const current = await api<User>("/auth/me");
+        const session = await api<{
+          user: User;
+          workspaces: Workspace[];
+          activeWorkspaceId: string | null;
+        }>("/auth/session", { signal: AbortSignal.timeout(30_000) });
         if (!alive || version !== sessionVersion.current) return;
-        setUser(current);
-        const items = await api<Workspace[]>("/workspaces");
-        if (!alive || version !== sessionVersion.current) return;
-        setWorkspaces(items);
-        if (items[0]) {
-          setActiveWorkspace(items[0]);
-          await setWorkspace(items[0].id);
-        }
+        setUser(session.user);
+        setWorkspaces(session.workspaces);
+        setActiveWorkspace(
+          session.workspaces.find((item) => item.id === session.activeWorkspaceId) ?? null,
+        );
       } catch (reason) {
         if (alive && version === sessionVersion.current) {
           setUser(null);
@@ -78,7 +79,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               "unauthorized",
             ].includes(code)
           ) {
-            setSessionError(errorMessage(reason));
+            setSessionError(
+              reason instanceof Error && reason.name === "TimeoutError"
+                ? "The server is taking longer than expected. Please try again."
+                : errorMessage(reason),
+            );
           }
         }
       } finally {
@@ -102,8 +107,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       sessionVersion.current += 1;
       setSessionError("");
       setUser(result.user);
-      setLoading(false);
       await reloadWorkspaces();
+      setLoading(false);
       toast("success", "Signed in successfully.");
       router.replace("/workspace");
       router.refresh();
