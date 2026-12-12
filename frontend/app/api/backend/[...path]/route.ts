@@ -21,7 +21,7 @@ function setTokens(response: NextResponse, payload: Record<string, unknown>) {
   if (typeof payload.access_token === "string") {
     response.cookies.set("dm_access", payload.access_token, {
       ...cookieOptions,
-      maxAge: Number(payload.expires_in) || 3600,
+      maxAge: Number(payload.expires_in) || 86400,
     });
   }
   if (typeof payload.refresh_token === "string") {
@@ -87,6 +87,15 @@ async function forward(request: NextRequest, params: { path: string[] }) {
   if (contentType) headers.set("content-type", contentType);
   const access = cookieStore.get("dm_access")?.value;
   const workspace = cookieStore.get("dm_workspace")?.value;
+  const refreshToken = cookieStore.get("dm_refresh")?.value;
+  const sessionBootstrap = endpoint === "auth/session";
+  if (sessionBootstrap && !access && !refreshToken) {
+    return NextResponse.json(
+      { error: { code: "authentication_required" } },
+      { status: 401, headers: securityHeaders },
+    );
+  }
+  const authTimeout = endpoint.startsWith("auth/") ? 25_000 : 180_000;
   if (access) headers.set("authorization", `Bearer ${access}`);
   if (workspace) headers.set("x-workspace-id", workspace);
 
@@ -102,12 +111,16 @@ async function forward(request: NextRequest, params: { path: string[] }) {
 
   let upstream: Response;
   try {
-    upstream = await fetchBackend(url, {
-      method: request.method,
-      headers: requestHeaders,
-      body: requestBody,
-      cache: "no-store",
-    });
+    upstream = await fetchBackend(
+      url,
+      {
+        method: request.method,
+        headers: requestHeaders,
+        body: requestBody,
+        cache: "no-store",
+      },
+      authTimeout,
+    );
   } catch {
     return NextResponse.json(
       { error: { code: "backend_unavailable" } },
@@ -149,12 +162,16 @@ async function forward(request: NextRequest, params: { path: string[] }) {
       rotated = refreshed;
       requestHeaders.set("authorization", `Bearer ${String(refreshed.access_token)}`);
       try {
-        upstream = await fetchBackend(url, {
-          method: request.method,
-          headers: requestHeaders,
-          body: payload,
-          cache: "no-store",
-        });
+        upstream = await fetchBackend(
+          url,
+          {
+            method: request.method,
+            headers: requestHeaders,
+            body: payload,
+            cache: "no-store",
+          },
+          authTimeout,
+        );
       } catch {
         return NextResponse.json(
           { error: { code: "backend_unavailable" } },
@@ -195,6 +212,21 @@ async function forward(request: NextRequest, params: { path: string[] }) {
       { status: upstream.status, headers: securityHeaders },
     );
     if (upstream.ok) setTokens(response, result);
+    return response;
+  }
+  if (sessionBootstrap && upstream.ok) {
+    const session = (await upstream.json()) as {
+      user: unknown;
+      workspaces: Array<{ id: string }>;
+    };
+    const selected =
+      session.workspaces.find((item) => item.id === workspace) ?? session.workspaces[0];
+    const response = NextResponse.json(
+      { ...session, activeWorkspaceId: selected?.id ?? null },
+      { headers: securityHeaders },
+    );
+    if (selected) response.cookies.set("dm_workspace", selected.id, cookieOptions);
+    if (rotated) setTokens(response, rotated);
     return response;
   }
   const response = new NextResponse(upstream.body, {
