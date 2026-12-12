@@ -24,6 +24,7 @@ export function AlertDialog({
   }, []);
   return (
     <dialog
+      role="alertdialog"
       aria-describedby="confirm-description"
       aria-labelledby="confirm-title"
       className="app-alert-dialog"
