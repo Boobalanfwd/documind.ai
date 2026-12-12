@@ -199,7 +199,7 @@ class AuthSettings(BaseSettings):
     auth_secret_key: SecretStr = Field(
         default=SecretStr("development-only-change-this-key-to-a-random-secret"), min_length=32
     )
-    auth_access_token_minutes: int = Field(default=60, ge=5, le=60)
+    auth_access_token_minutes: int = Field(default=1440, ge=5, le=1440)
     auth_refresh_token_days: int = Field(default=30, ge=1, le=90)
     auth_rate_limit_per_minute: int = Field(default=60, ge=1, le=1000)
     api_rate_limit_per_minute: int = Field(default=120, ge=1, le=5000)
