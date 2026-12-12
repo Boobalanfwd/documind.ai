@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { ErrorState, LoadingState } from "@/components/ui/async-state";
+import { toast } from "@/components/ui/toaster";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { StatusPill } from "@/components/documents/status-pill";
@@ -137,6 +138,7 @@ export default function DocumentsPage() {
     request.ontimeout = () => {
       setUploadProgress(null);
       setError("Upload timed out. Refresh the library before trying again.");
+      toast("error", "Upload timed out.");
     };
     request.upload.onprogress = (event) => {
       if (event.lengthComputable)
@@ -151,6 +153,7 @@ export default function DocumentsPage() {
           ...items.filter((item) => item.id !== record.id),
         ]);
         setSelected(record);
+        toast("success", "Document uploaded. Processing will continue in the background.");
       } else {
         let detail = `upload_failed_${request.status}`;
         try {
@@ -163,10 +166,12 @@ export default function DocumentsPage() {
           // A proxy may return an HTML error instead of API JSON.
         }
         setError(errorMessage(new Error(detail)));
+        toast("error", errorMessage(new Error(detail)));
       }
     };
     request.onerror = () => {
       setUploadProgress(null);
+      toast("error", "Upload failed. Check your connection.");
       setError(
         "The upload could not reach the service. Check your connection and retry.",
       );
@@ -260,7 +265,10 @@ export default function DocumentsPage() {
           {error}
           <button
             onClick={() =>
-              void load().catch((reason: unknown) => setError(errorMessage(reason)))
+              void load().catch((reason: unknown) => {
+                          setError(errorMessage(reason));
+                          toast("error", errorMessage(reason));
+                        })
             }
             type="button"
           >
@@ -349,12 +357,16 @@ export default function DocumentsPage() {
                         method: "POST",
                         body: "{}",
                       })
-                        .then((value) =>
+                        .then((value) => {
                           setDocuments((items) =>
                             items.map((item) => (item.id === value.id ? value : item)),
-                          ),
-                        )
-                        .catch((reason: unknown) => setError(errorMessage(reason)))
+                          );
+                          toast("info", "Document processing restarted.");
+                        })
+                        .catch((reason: unknown) => {
+                          setError(errorMessage(reason));
+                          toast("error", errorMessage(reason));
+                        })
                         .finally(() =>
                           setPending((ids) => ids.filter((id) => id !== document.id)),
                         );
@@ -378,16 +390,20 @@ export default function DocumentsPage() {
                   setPending((ids) => [...ids, document.id]);
                   setError("");
                   void api(`/documents/${document.id}`, { method: "DELETE" })
-                    .then(() =>
+                    .then(() => {
+                      toast("info", "Document deletion requested.");
                       setDocuments((items) =>
                         items.map((item) =>
                           item.id === document.id
                             ? { ...item, status: "DELETING" }
                             : item,
                         ),
-                      ),
-                    )
-                    .catch((reason: unknown) => setError(errorMessage(reason)))
+                      );
+                    })
+                    .catch((reason: unknown) => {
+                          setError(errorMessage(reason));
+                          toast("error", errorMessage(reason));
+                        })
                     .finally(() =>
                       setPending((ids) => ids.filter((id) => id !== document.id)),
                     );
