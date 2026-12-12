@@ -18,6 +18,8 @@ import {
 import { useEffect, useState } from "react";
 import { useAuth } from "@/features/auth/auth-provider";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
+import { AlertDialog } from "@/components/ui/alert-dialog";
+import { toast } from "@/components/ui/toaster";
 import { Button } from "@/components/ui/button";
 import { api, errorMessage, type Conversation } from "@/lib/api";
 
@@ -36,6 +38,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   const { user, activeWorkspace, signOut } = useAuth();
   const [error, setError] = useState("");
   const [deleting, setDeleting] = useState("");
+  const [confirmChat, setConfirmChat] = useState<Conversation | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [chats, setChats] = useState<Conversation[]>([]);
@@ -99,18 +102,18 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
 
   async function deleteChat(chat: Conversation) {
     if (deleting || (isChat && chatBusy)) return;
-    if (
-      !window.confirm(`Delete "${chat.title || "New conversation"}"? This cannot be undone.`)
-    )
-      return;
     setDeleting(chat.id);
     setError("");
     try {
       await api<void>(`/conversations/${chat.id}`, { method: "DELETE" });
       setChats((items) => items.filter((item) => item.id !== chat.id));
+      setConfirmChat(null);
+      toast("success", "Conversation deleted.");
       window.dispatchEvent(new CustomEvent("documind:chat-deleted", { detail: chat.id }));
     } catch (reason) {
       setError(errorMessage(reason));
+      setConfirmChat(null);
+      toast("error", errorMessage(reason));
     } finally {
       setDeleting("");
     }
@@ -127,6 +130,15 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
     <div
       className={`app-frame unified-workspace ${isChat ? "chat-route" : ""} ${collapsed ? "sidebar-collapsed" : ""} ${mobileOpen ? "sidebar-mobile-open" : ""}`}
     >
+      {confirmChat && (
+        <AlertDialog
+          title="Delete conversation?"
+          description={`“${confirmChat.title || "New conversation"}” will be permanently deleted. This cannot be undone.`}
+          pending={Boolean(deleting)}
+          onCancel={() => setConfirmChat(null)}
+          onConfirm={() => void deleteChat(confirmChat)}
+        />
+      )}
       {mobileOpen && (
         <button
           aria-label="Close navigation"
@@ -218,7 +230,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
                     aria-label={`Delete ${chat.title || "conversation"}`}
                     className="unified-chat-delete"
                     disabled={Boolean(deleting) || (isChat && chatBusy)}
-                    onClick={() => void deleteChat(chat)}
+                    onClick={() => setConfirmChat(chat)}
                     title="Delete chat"
                     type="button"
                   >
