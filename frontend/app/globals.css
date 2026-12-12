@@ -4271,3 +4271,95 @@ body {
     opacity: 1;
   }
 }
+
+/* Application confirmation and operation feedback. */
+.app-alert-dialog {
+  position: fixed;
+  inset: 0;
+  width: min(440px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  overflow: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 24px;
+  box-shadow: 0 24px 80px rgb(0 0 0 / 25%);
+}
+.app-alert-dialog::backdrop {
+  background: rgb(0 0 0 / 58%);
+}
+.app-alert-dialog h2 {
+  margin: 0 0 10px;
+  font-size: 20px;
+  font-weight: 650;
+}
+.app-alert-dialog p {
+  margin: 0;
+  color: var(--text-soft);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.alert-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 24px;
+}
+.alert-dialog-destructive,
+.alert-dialog-destructive:hover {
+  border-color: #b91c1c;
+  background: #b91c1c;
+  color: #fff;
+}
+.app-toaster {
+  position: fixed;
+  z-index: 100;
+  right: 20px;
+  bottom: 20px;
+  display: flex;
+  width: min(380px, calc(100vw - 40px));
+  flex-direction: column;
+  gap: 10px;
+  pointer-events: none;
+}
+.app-toast {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 14px;
+  box-shadow: var(--shadow);
+  pointer-events: auto;
+}
+.app-toast > svg {
+  flex: 0 0 auto;
+  color: var(--text-soft);
+}
+.app-toast.toast-success > svg {
+  color: var(--brand);
+}
+.app-toast.toast-error > svg {
+  color: var(--danger);
+}
+.app-toast > span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.app-toast button {
+  display: grid;
+  flex: 0 0 28px;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-soft);
+  padding: 6px;
+}
+.app-toast button:hover {
+  background: var(--surface-muted);
+}

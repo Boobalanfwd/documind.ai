@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Manrope } from "next/font/google";
 import { AuthProvider } from "@/features/auth/auth-provider";
+import { Toaster } from "@/components/ui/toaster";
 import "./globals.css";
 
 const manrope = Manrope({
@@ -19,6 +20,7 @@ export default function Layout({ children }: Readonly<{ children: React.ReactNod
     <html lang="en" className={manrope.variable} suppressHydrationWarning>
       <body>
         <AuthProvider>{children}</AuthProvider>
+        <Toaster />
       </body>
     </html>
   );

@@ -24,6 +24,7 @@ import {
   type CSSProperties,
   type FormEvent,
 } from "react";
+import { toast } from "@/components/ui/toaster";
 import { Button } from "@/components/ui/button";
 import { AnswerStatusBanner } from "@/components/chat/answer-status";
 import { useAuth } from "@/features/auth/auth-provider";
@@ -240,6 +241,7 @@ function WorkspaceChat() {
       .catch((reason: unknown) => {
         setLoadFailed(true);
         setError(errorMessage(reason));
+      toast("error", errorMessage(reason));
       })
       .finally(() => setLoading(false));
   }, [load, loadAttempt]);
@@ -387,12 +389,14 @@ function WorkspaceChat() {
     try {
       await navigator.clipboard.writeText(message.content);
       setCopiedId(message.id);
+      toast("success", "Answer copied.");
       window.setTimeout(
         () => setCopiedId((current) => (current === message.id ? "" : current)),
         1600,
       );
     } catch {
       setError("Could not copy the answer.");
+      toast("error", "Could not copy the answer.");
     }
   }
 
@@ -404,6 +408,7 @@ function WorkspaceChat() {
         body: JSON.stringify({ rating }),
       });
       setRatings((current) => ({ ...current, [message.id]: rating }));
+      toast("success", "Feedback saved.");
     } catch (reason) {
       setError(errorMessage(reason));
     }

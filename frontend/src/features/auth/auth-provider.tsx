@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { toast } from "@/components/ui/toaster";
 import { useRouter } from "next/navigation";
 import { api, errorMessage, setWorkspace, type User, type Workspace } from "@/lib/api";
 
@@ -108,6 +109,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(result.user);
       await reloadWorkspaces();
       setLoading(false);
+      toast("success", "Signed in successfully.");
       router.replace("/workspace");
       router.refresh();
     },
@@ -132,6 +134,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setActiveWorkspace(result.workspace);
         await setWorkspace(result.workspace.id);
       } else await reloadWorkspaces();
+      toast("success", "Signed in successfully.");
       router.replace("/workspace");
       router.refresh();
     },
@@ -149,6 +152,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
     sessionVersion.current += 1;
     setActiveWorkspace(null);
+    toast("info", "Signed out.");
     router.replace("/");
   }, [router]);
 
